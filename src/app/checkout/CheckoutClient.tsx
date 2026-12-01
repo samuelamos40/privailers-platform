@@ -20,6 +20,7 @@ export default function CheckoutClient() {
     // Ambassador / Promo Code
     const [promoCode, setPromoCode] = useState(searchParams.get('ref') || '');
     const [promoStatus, setPromoStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
+    const [promoError, setPromoError] = useState('');
     const [ambassador, setAmbassador] = useState<any>(null);
     const [discountPercent, setDiscountPercent] = useState(0);
 
@@ -56,18 +57,21 @@ export default function CheckoutClient() {
                 return;
             }
 
+            let fetchedItem: any = null;
             let fetchError;
             if (checkoutType === 'cohort') {
                 const { data, error } = await supabase.from('cohorts').select('*, course:courses(title)').eq('id', id).single();
+                fetchedItem = data;
                 setItem(data);
                 fetchError = error;
             } else {
                 const { data, error } = await supabase.from('courses').select('*').eq('id', id).single();
+                fetchedItem = data;
                 setItem(data);
                 fetchError = error;
             }
 
-            if (fetchError || !item) {
+            if (fetchError || !fetchedItem) {
                 // handle error
             }
             setLoading(false);
@@ -75,39 +79,78 @@ export default function CheckoutClient() {
             // Auto-apply ref code from URL
             const refCode = searchParams.get('ref');
             if (refCode) {
-                applyPromoCode(refCode);
+                applyPromoCode(refCode, { checkoutType, id, fetchedItem });
             }
         };
         fetchItem();
     }, [searchParams]);
 
-    const applyPromoCode = async (code?: string) => {
+    const applyPromoCode = async (code?: string, ctx?: { checkoutType: string | null; id: string | null; fetchedItem: any }) => {
         const codeToCheck = (code || promoCode).trim().toUpperCase();
         if (!codeToCheck) return;
 
         setPromoStatus('checking');
+        setPromoError('');
 
-        const { data, error } = await supabase
+        let { data, error } = await supabase
             .from('ambassadors')
-            .select('*')
+            .select('*, course:courses(title), cohort:cohorts(name)')
             .eq('referral_code', codeToCheck)
             .eq('is_active', true)
             .single();
 
+        if (error && error.message?.includes('relationship')) {
+            const fb = await supabase
+                .from('ambassadors')
+                .select('*')
+                .eq('referral_code', codeToCheck)
+                .eq('is_active', true)
+                .single();
+            data = fb.data;
+            error = fb.error;
+        }
+
         if (error || !data) {
             setPromoStatus('invalid');
+            setPromoError('Invalid or expired code. Please check and try again.');
             setAmbassador(null);
             setDiscountPercent(0);
-        } else {
-            setPromoStatus('valid');
-            setAmbassador(data);
-            setDiscountPercent(parseFloat(data.discount_value || 0));
+            return;
         }
+
+        const activeType = ctx ? ctx.checkoutType : type;
+        const activeId = ctx ? ctx.id : searchParams.get('id');
+        const activeItem = ctx ? ctx.fetchedItem : item;
+
+        // Enforce optional cohort/course restriction
+        if (data.cohort_id && !(activeType === 'cohort' && activeId === data.cohort_id)) {
+            setPromoStatus('invalid');
+            setPromoError(`This code is only valid for the ${data.cohort?.name || 'assigned'} cohort.`);
+            setAmbassador(null);
+            setDiscountPercent(0);
+            return;
+        }
+
+        const matchesCourse =
+            (activeType === 'course' && activeId === data.course_id) ||
+            (activeType === 'cohort' && activeItem?.course_id === data.course_id);
+        if (data.course_id && !matchesCourse) {
+            setPromoStatus('invalid');
+            setPromoError(`This code is only valid for ${data.course?.title || 'the assigned course'}.`);
+            setAmbassador(null);
+            setDiscountPercent(0);
+            return;
+        }
+
+        setPromoStatus('valid');
+        setAmbassador(data);
+        setDiscountPercent(parseFloat(data.discount_value || 0));
     };
 
     const removePromo = () => {
         setPromoCode('');
         setPromoStatus('idle');
+        setPromoError('');
         setAmbassador(null);
         setDiscountPercent(0);
     };
@@ -237,7 +280,7 @@ export default function CheckoutClient() {
                         )}
                         {promoStatus === 'invalid' && (
                             <p style={{ fontSize: '0.8rem', color: '#ef4444', marginTop: '0.5rem', fontWeight: 500 }}>
-                                Invalid or expired code. Please check and try again.
+                                {promoError || 'Invalid or expired code. Please check and try again.'}
                             </p>
                         )}
                     </div>

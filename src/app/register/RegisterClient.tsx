@@ -172,19 +172,26 @@ export default function RegisterClient() {
                 
                 if (amb) {
                     const cohortObj = intent === 'cohort' ? activeCohorts.find(c => c.id === selectedCohortId) : null;
-                    await supabase.from('referrals').insert([{
-                        ambassador_id: amb.id,
-                        referred_user_id: targetUserId,
-                        referred_email: formData.email,
-                        course_id: cohortObj ? (cohortObj.course_id || null) : (intent === 'paid' && selectedCourseId ? selectedCourseId : null),
-                        cohort_id: cohortObj ? cohortObj.id : null,
-                        amount_paid: 0,
-                        commission_amount: 0,
-                        commission_paid: false
-                    }]);
-                    await supabase.from('ambassadors').update({
-                        total_referrals: (amb.total_referrals || 0) + 1
-                    }).eq('id', amb.id);
+                    const resolvedCourseId = cohortObj ? (cohortObj.course_id || null) : (intent === 'paid' && selectedCourseId ? selectedCourseId : null);
+                    const resolvedCohortId = cohortObj ? cohortObj.id : null;
+                    const cohortMatches = !amb.cohort_id || amb.cohort_id === resolvedCohortId;
+                    const courseMatches = !amb.course_id || amb.course_id === resolvedCourseId;
+
+                    if (cohortMatches && courseMatches) {
+                        await supabase.from('referrals').insert([{
+                            ambassador_id: amb.id,
+                            referred_user_id: targetUserId,
+                            referred_email: formData.email,
+                            course_id: resolvedCourseId,
+                            cohort_id: resolvedCohortId,
+                            amount_paid: 0,
+                            commission_amount: 0,
+                            commission_paid: false
+                        }]);
+                        await supabase.from('ambassadors').update({
+                            total_referrals: (amb.total_referrals || 0) + 1
+                        }).eq('id', amb.id);
+                    }
                 }
             }
 

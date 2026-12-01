@@ -93,22 +93,26 @@ export async function POST(req: Request) {
                         .maybeSingle();
 
                     if (amb) {
-                        const commissionAmount = Math.round(amountPaid * (parseFloat(amb.commission_rate || 0) / 100));
-                        await supabase.from('referrals').insert([{
-                            ambassador_id: amb.id,
-                            referred_user_id: userId,
-                            referred_email: bodyEmail || customerEmail || '',
-                            course_id: courseId || null,
-                            cohort_id: cohortId || null,
-                            amount_paid: amountPaid,
-                            commission_amount: commissionAmount,
-                            commission_paid: false
-                        }]);
+                        const cohortMatches = !amb.cohort_id || amb.cohort_id === cohortId;
+                        const courseMatches = !amb.course_id || amb.course_id === courseId;
+                        if (cohortMatches && courseMatches) {
+                            const commissionAmount = Math.round(amountPaid * (parseFloat(amb.commission_rate || 0) / 100));
+                            await supabase.from('referrals').insert([{
+                                ambassador_id: amb.id,
+                                referred_user_id: userId,
+                                referred_email: bodyEmail || customerEmail || '',
+                                course_id: courseId || null,
+                                cohort_id: cohortId || null,
+                                amount_paid: amountPaid,
+                                commission_amount: commissionAmount,
+                                commission_paid: false
+                            }]);
 
-                        await supabase.from('ambassadors').update({
-                            total_referrals: (amb.total_referrals || 0) + 1,
-                            total_earned: parseFloat(amb.total_earned || 0) + commissionAmount
-                        }).eq('id', amb.id);
+                            await supabase.from('ambassadors').update({
+                                total_referrals: (amb.total_referrals || 0) + 1,
+                                total_earned: parseFloat(amb.total_earned || 0) + commissionAmount
+                            }).eq('id', amb.id);
+                        }
                     }
                 } catch (refErr) {
                     console.error("Non-blocking referral logging error:", refErr);

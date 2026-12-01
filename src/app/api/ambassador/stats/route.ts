@@ -30,7 +30,7 @@ export async function POST(request: Request) {
 
         const { data: ambassador, error: ambErr } = await supabaseAdmin
             .from('ambassadors')
-            .select('id, full_name, email, referral_code, commission_rate, discount_value, is_active, created_at')
+            .select('id, full_name, email, referral_code, commission_rate, discount_value, cohort_id, course_id, is_active, created_at')
             .eq('referral_code', code)
             .maybeSingle();
 
@@ -100,12 +100,24 @@ export async function POST(request: Request) {
         const paidCommission = formattedReferrals.filter(r => r.commission_paid).reduce((s, r) => s + r.commission_amount, 0);
         const unpaidCommission = formattedReferrals.filter(r => !r.commission_paid).reduce((s, r) => s + r.commission_amount, 0);
 
+        let validFor = 'All Courses & Cohorts';
+        if (ambassador.cohort_id) {
+            const { data: tc } = await supabaseAdmin.from('cohorts').select('name').eq('id', ambassador.cohort_id).maybeSingle();
+            validFor = tc?.name ? `Cohort: ${tc.name}` : 'Specific Cohort';
+        } else if (ambassador.course_id) {
+            const { data: tcr } = await supabaseAdmin.from('courses').select('title').eq('id', ambassador.course_id).maybeSingle();
+            validFor = tcr?.title ? `Course: ${tcr.title}` : 'Specific Course';
+        }
+
         return NextResponse.json({
             ambassador: {
                 full_name: ambassador.full_name,
                 referral_code: ambassador.referral_code,
                 commission_rate: parseFloat(ambassador.commission_rate || 0),
                 discount_value: parseFloat(ambassador.discount_value || 0),
+                cohort_id: ambassador.cohort_id || null,
+                course_id: ambassador.course_id || null,
+                valid_for: validFor,
                 is_active: ambassador.is_active
             },
             stats: {

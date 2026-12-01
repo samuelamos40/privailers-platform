@@ -63,7 +63,12 @@ function AmbassadorPortalContent() {
 
     const copyReferralLink = () => {
         if (!portalData?.ambassador?.referral_code) return;
-        const url = `${window.location.origin}/register?ref=${portalData.ambassador.referral_code}`;
+        const a = portalData.ambassador;
+        const url = a.cohort_id
+            ? `${window.location.origin}/register?cohortId=${a.cohort_id}&ref=${a.referral_code}`
+            : a.course_id
+                ? `${window.location.origin}/courses/${a.course_id}?ref=${a.referral_code}`
+                : `${window.location.origin}/register?ref=${a.referral_code}`;
         navigator.clipboard.writeText(url);
         setCopied(true);
         setTimeout(() => setCopied(false), 2000);
@@ -152,6 +157,9 @@ function AmbassadorPortalContent() {
                                         </span>
                                         <span style={{ backgroundColor: '#f0fdf4', color: '#059669', fontWeight: 700, padding: '0.2rem 0.6rem', borderRadius: '0.4rem' }}>
                                             Student Discount: {portalData.ambassador.discount_value}% Off
+                                        </span>
+                                        <span style={{ backgroundColor: '#e0f2fe', color: '#0369a1', fontWeight: 700, padding: '0.2rem 0.6rem', borderRadius: '0.4rem' }}>
+                                            Valid For: {portalData.ambassador.valid_for || 'All Courses & Cohorts'}
                                         </span>
                                         <span style={{
                                             backgroundColor: portalData.ambassador.is_active ? '#dcfce7' : '#fee2e2',
