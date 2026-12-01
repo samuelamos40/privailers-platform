@@ -12,6 +12,7 @@ export default function AdminAmbassadorsPage() {
     const [loading, setLoading] = useState(true);
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [copiedId, setCopiedId] = useState<string | null>(null);
+    const [copiedPortalId, setCopiedPortalId] = useState<string | null>(null);
 
     const [formData, setFormData] = useState({
         id: '',
@@ -99,6 +100,13 @@ export default function AdminAmbassadorsPage() {
         setTimeout(() => setCopiedId(null), 2000);
     };
 
+    const copyPortalLink = (code: string, id: string) => {
+        const baseUrl = typeof window !== 'undefined' ? window.location.origin : '';
+        navigator.clipboard.writeText(`${baseUrl}/ambassador?code=${code}`);
+        setCopiedPortalId(id);
+        setTimeout(() => setCopiedPortalId(null), 2000);
+    };
+
     const totalReferrals = ambassadors.reduce((sum, a) => sum + (a.total_referrals || 0), 0);
     const totalEarned = ambassadors.reduce((sum, a) => sum + parseFloat(a.total_earned || 0), 0);
     const activeCount = ambassadors.filter(a => a.is_active).length;
@@ -158,19 +166,24 @@ export default function AdminAmbassadorsPage() {
                             </div>
                         </div>
 
-                        {/* Code + Copy Link */}
+                        {/* Code + Copy Links */}
                         <div style={{
                             backgroundColor: '#f8fafc', padding: '0.75rem 1rem', borderRadius: '0.5rem',
                             display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem',
-                            border: '1px dashed #cbd5e1'
+                            border: '1px dashed #cbd5e1', gap: '0.5rem', flexWrap: 'wrap'
                         }}>
                             <div>
                                 <div style={{ fontSize: '0.7rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>Referral Code</div>
                                 <div style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '2px', color: '#7c3aed' }}>{a.referral_code}</div>
                             </div>
-                            <Button size="sm" variant="outline" onClick={() => copyLink(a.referral_code, a.id)}>
-                                {copiedId === a.id ? '✓ Copied!' : '📋 Copy Link'}
-                            </Button>
+                            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                <Button size="sm" variant="outline" onClick={() => copyLink(a.referral_code, a.id)}>
+                                    {copiedId === a.id ? '✓ Copied!' : '📋 Invite Link'}
+                                </Button>
+                                <Button size="sm" variant="outline" onClick={() => copyPortalLink(a.referral_code, a.id)}>
+                                    {copiedPortalId === a.id ? '✓ Copied!' : '📊 Tracker Link'}
+                                </Button>
+                            </div>
                         </div>
 
                         {/* Stats */}
