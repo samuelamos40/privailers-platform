@@ -52,7 +52,7 @@ export async function POST(request: Request) {
             supabaseAdmin.from('users').select('role').eq('id', user.id).maybeSingle(),
             supabaseAdmin
                 .from('enrollments')
-                .select('id')
+                .select('id, course_id')
                 .eq('user_id', user.id)
                 .eq('cohort_id', cohortClass.cohort_id)
                 .maybeSingle()
@@ -79,7 +79,36 @@ export async function POST(request: Request) {
             }
         }
 
-        return NextResponse.json({ success: true });
+        // Update live progress percentage for standalone cohort enrollments
+        let updatedProgress: number | undefined;
+        if (enrollment && !enrollment.course_id) {
+            const { data: cohortClasses } = await supabaseAdmin
+                .from('cohort_classes')
+                .select('id')
+                .eq('cohort_id', cohortClass.cohort_id);
+
+            const classIds = (cohortClasses || []).map((c: any) => c.id);
+            if (classIds.length > 0) {
+                const { data: attendedRows } = await supabaseAdmin
+                    .from('cohort_attendance')
+                    .select('id')
+                    .eq('student_id', user.id)
+                    .in('class_id', classIds);
+
+                const attendedCount = (attendedRows || []).length;
+                updatedProgress = Math.min(100, Math.round((attendedCount / classIds.length) * 100));
+
+                await supabaseAdmin
+                    .from('enrollments')
+                    .update({
+                        progress: updatedProgress,
+                        last_accessed: new Date().toISOString()
+                    })
+                    .eq('id', enrollment.id);
+            }
+        }
+
+        return NextResponse.json({ success: true, progress: updatedProgress });
     } catch (err: any) {
         return NextResponse.json({ error: err.message || 'Internal Server Error' }, { status: 500 });
     }

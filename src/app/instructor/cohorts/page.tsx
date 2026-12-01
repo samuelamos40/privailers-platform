@@ -52,7 +52,8 @@ export default function CohortManagementPage() {
     const [selectedCohort, setSelectedCohort] = useState<Cohort | null>(null);
     const [classes, setClasses] = useState<CohortClass[]>([]);
     const [announcements, setAnnouncements] = useState<CohortAnnouncement[]>([]);
-    const [newClass, setNewClass] = useState({ title: '', scheduled_at: '', meeting_link: '', assignment_details: '', use_internal_room: true });
+    const [newClass, setNewClass] = useState({ title: '', scheduled_at: '', meeting_link: '', assignment_details: '', use_internal_room: true, sendEmailAlert: true });
+    const [sendingReminderId, setSendingReminderId] = useState<string | null>(null);
     const [newAnnouncement, setNewAnnouncement] = useState({ title: '', content: '' });
     const [viewingAttendance, setViewingAttendance] = useState<string | null>(null);
     const [attendanceList, setAttendanceList] = useState<any[]>([]);
@@ -330,32 +331,72 @@ export default function CohortManagementPage() {
             console.error("Full Error Object:", error);
             alert("Error scheduling class: " + (error.message || JSON.stringify(error) || "RLS Policy Denied or Missing Column"));
         } else {
-            try {
-                const { data: { session } } = await supabase.auth.getSession();
-                const joinLink = !newClass.use_internal_room && newClass.meeting_link?.startsWith('http')
-                    ? newClass.meeting_link
-                    : `${window.location.origin}/classroom/${insertedClass?.id || ''}`;
-                await fetch('/api/notifications/live-class', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
-                    },
-                    body: JSON.stringify({
-                        audienceType: 'cohort',
-                        cohortId: selectedCohort.id,
-                        sessionTitle: `${selectedCohort.name}: ${newClass.title}`,
-                        instructorName: user?.full_name || 'Cohort Instructor',
-                        scheduledAt: isoDate,
-                        meetingUrl: joinLink
-                    })
-                });
-            } catch (emailErr) {
-                console.error("Could not send scheduled class email alerts:", emailErr);
+            let sentMsg = "Class Scheduled!";
+            if (newClass.sendEmailAlert) {
+                try {
+                    const { data: { session } } = await supabase.auth.getSession();
+                    const joinLink = !newClass.use_internal_room && newClass.meeting_link?.startsWith('http')
+                        ? newClass.meeting_link
+                        : `${window.location.origin}/classroom/${insertedClass?.id || ''}`;
+                    await fetch('/api/notifications/live-class', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
+                        },
+                        body: JSON.stringify({
+                            audienceType: 'cohort',
+                            cohortId: selectedCohort.id,
+                            sessionTitle: `${selectedCohort.name}: ${newClass.title}`,
+                            instructorName: user?.full_name || 'Cohort Instructor',
+                            scheduledAt: isoDate,
+                            meetingUrl: joinLink
+                        })
+                    });
+                    sentMsg = "Class Scheduled! Enrolled students have been notified via email.";
+                } catch (emailErr) {
+                    console.error("Could not send scheduled class email alerts:", emailErr);
+                }
             }
-            alert("Class Scheduled! Enrolled students have been notified via email.");
+            alert(sentMsg);
             handleManage(selectedCohort);
-            setNewClass({ title: '', scheduled_at: '', meeting_link: '', assignment_details: '', use_internal_room: true });
+            setNewClass({ title: '', scheduled_at: '', meeting_link: '', assignment_details: '', use_internal_room: true, sendEmailAlert: true });
+        }
+    };
+
+    const handleSendReminder = async (cls: CohortClass) => {
+        if (!selectedCohort) return;
+        setSendingReminderId(cls.id);
+        try {
+            const { data: { session } } = await supabase.auth.getSession();
+            const joinLink = cls.use_internal_room === false && cls.meeting_link?.startsWith('http')
+                ? cls.meeting_link
+                : `${window.location.origin}/classroom/${cls.id}`;
+            const res = await fetch('/api/notifications/live-class', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {})
+                },
+                body: JSON.stringify({
+                    audienceType: 'cohort',
+                    cohortId: selectedCohort.id,
+                    sessionTitle: `${selectedCohort.name}: ${cls.title}`,
+                    instructorName: user?.full_name || 'Cohort Instructor',
+                    scheduledAt: cls.scheduled_at,
+                    meetingUrl: joinLink
+                })
+            });
+            const json = await res.json();
+            if (!res.ok) {
+                alert("Error sending reminder: " + (json.error || 'Request failed'));
+            } else {
+                alert(`Reminder email sent to ${json.sentCount ?? 0} enrolled student(s)!`);
+            }
+        } catch (err: any) {
+            alert("Error sending reminder: " + (err.message || 'Unknown error'));
+        } finally {
+            setSendingReminderId(null);
         }
     };
 
@@ -574,9 +615,13 @@ export default function CohortManagementPage() {
                             <h3 style={{ fontSize: '1rem', marginBottom: '1rem' }}>Schedule New Class</h3>
                             <input type="text" placeholder="Class Title" value={newClass.title} onChange={e => setNewClass({...newClass, title: e.target.value})} style={{ width: '100%', padding: '0.75rem', marginBottom: '1rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1' }} />
                             <input type="datetime-local" value={newClass.scheduled_at} onChange={e => setNewClass({...newClass, scheduled_at: e.target.value})} style={{ width: '100%', padding: '0.75rem', marginBottom: '1rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1' }} />
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem' }}>
                                 <input type="checkbox" checked={newClass.use_internal_room} onChange={e => setNewClass({...newClass, use_internal_room: e.target.checked})} id="useInternal" />
                                 <label htmlFor="useInternal" style={{ fontSize: '0.85rem' }}>Use Privailers Platform Classroom</label>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
+                                <input type="checkbox" checked={newClass.sendEmailAlert} onChange={e => setNewClass({...newClass, sendEmailAlert: e.target.checked})} id="sendEmailAlert" />
+                                <label htmlFor="sendEmailAlert" style={{ fontSize: '0.85rem', color: '#475569' }}>Send email alert immediately (uncheck when adding multiple classes ahead of time)</label>
                             </div>
                             
                             {!newClass.use_internal_room && (
@@ -616,6 +661,14 @@ export default function CohortManagementPage() {
                                         style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem', backgroundColor: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: '0.3rem', cursor: 'pointer' }}
                                     >
                                         View Attendance
+                                    </button>
+
+                                    <button 
+                                        onClick={() => handleSendReminder(c)}
+                                        disabled={sendingReminderId === c.id}
+                                        style={{ fontSize: '0.7rem', padding: '0.2rem 0.5rem', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', borderRadius: '0.3rem', cursor: sendingReminderId === c.id ? 'wait' : 'pointer', fontWeight: 600 }}
+                                    >
+                                        {sendingReminderId === c.id ? 'Sending...' : '📩 Send Reminder'}
                                     </button>
                                     
                                     <button 
