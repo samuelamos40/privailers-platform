@@ -18,6 +18,11 @@ export default function RegisterClient() {
     const [selectedCohortId, setSelectedCohortId] = useState('');
     const [selectedCourseId, setSelectedCourseId] = useState('');
     const [refCode, setRefCode] = useState(searchParams.get('ref') || '');
+    const [discountPercent, setDiscountPercent] = useState(0);
+    const [refValidation, setRefValidation] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({
+        status: 'idle',
+        message: ''
+    });
 
     const [formData, setFormData] = useState({
         fullName: '',
@@ -73,7 +78,70 @@ export default function RegisterClient() {
     const selectedCohort = activeCohorts.find(c => c.id === selectedCohortId);
     const selectedCourse = premiumCourses.find(c => c.id === selectedCourseId);
     const basePrice = intent === 'cohort' ? Number(selectedCohort?.price || 0) : intent === 'paid' ? Number(selectedCourse?.price || 0) : 0;
-    const price = basePrice;
+    const discountAmount = Math.round(basePrice * (discountPercent / 100));
+    const price = Math.max(0, basePrice - discountAmount);
+
+    useEffect(() => {
+        const trimmed = refCode.trim().toUpperCase();
+        if (!trimmed || (intent !== 'cohort' && intent !== 'paid') || basePrice <= 0) {
+            setDiscountPercent(0);
+            setRefValidation({ status: 'idle', message: '' });
+            return;
+        }
+
+        const targetItemId = intent === 'cohort' ? selectedCohortId : selectedCourseId;
+        if (!targetItemId) {
+            setDiscountPercent(0);
+            setRefValidation({ status: 'idle', message: '' });
+            return;
+        }
+
+        let cancelled = false;
+        setRefValidation({ status: 'checking', message: 'Validating code...' });
+
+        const timer = setTimeout(async () => {
+            try {
+                const res = await fetch('/api/checkout/validate-code', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        code: trimmed,
+                        checkoutType: intent === 'cohort' ? 'cohort' : 'course',
+                        itemId: targetItemId,
+                        itemCourseId: intent === 'cohort' ? (selectedCohort?.course_id || null) : null,
+                        itemPrice: basePrice
+                    })
+                });
+                const data = await res.json();
+                if (cancelled) return;
+
+                if (res.ok && data.valid) {
+                    const pct = Number(data.discountPercent || 0);
+                    setDiscountPercent(pct);
+                    setRefValidation({
+                        status: 'valid',
+                        message: `${pct}% discount applied! You save ₦${Math.round(basePrice * (pct / 100)).toLocaleString()}.`
+                    });
+                } else {
+                    setDiscountPercent(0);
+                    setRefValidation({
+                        status: 'invalid',
+                        message: data.error || 'Invalid or expired code. Please check and try again.'
+                    });
+                }
+            } catch {
+                if (!cancelled) {
+                    setDiscountPercent(0);
+                    setRefValidation({ status: 'invalid', message: 'Could not validate code right now.' });
+                }
+            }
+        }, 250);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(timer);
+        };
+    }, [refCode, intent, selectedCohortId, selectedCourseId, selectedCohort?.course_id, basePrice]);
 
     const handleNextStep = () => {
         if (!intent) {
@@ -229,7 +297,7 @@ export default function RegisterClient() {
             return;
         }
 
-        if ((intent === 'cohort' || intent === 'paid') && price > 0) {
+        if ((intent === 'cohort' || intent === 'paid') && basePrice > 0) {
             // Do NOT create user account or enrollment before Paystack confirms payment.
             // Store pending registration details in sessionStorage and verify payment on /checkout first.
             const targetItemId = intent === 'cohort' ? selectedCohortId : selectedCourseId;
@@ -345,17 +413,26 @@ export default function RegisterClient() {
                                             Choose your batch:
                                         </label>
                                         {activeCohorts.length > 0 ? (
-                                            <select
-                                                value={selectedCohortId}
-                                                onChange={(e) => setSelectedCohortId(e.target.value)}
-                                                style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '0.5rem', border: '1.5px solid var(--primary-blue)', backgroundColor: '#ffffff', color: '#0f172a', fontSize: '0.875rem', fontWeight: 600, outline: 'none' }}
-                                            >
-                                                {activeCohorts.map(c => (
-                                                    <option key={c.id} value={c.id}>
-                                                        {c.name} {c.price ? `(₦${Number(c.price).toLocaleString()})` : ''} - Starts {new Date(c.start_date).toLocaleDateString()}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <>
+                                                <select
+                                                    value={selectedCohortId}
+                                                    onChange={(e) => setSelectedCohortId(e.target.value)}
+                                                    style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '0.5rem', border: '1.5px solid var(--primary-blue)', backgroundColor: '#ffffff', color: '#0f172a', fontSize: '0.875rem', fontWeight: 600, outline: 'none' }}
+                                                >
+                                                    {activeCohorts.map(c => (
+                                                        <option key={c.id} value={c.id}>
+                                                            {c.name} {c.price ? `(₦${Number(c.price).toLocaleString()})` : ''} - Starts {new Date(c.start_date).toLocaleDateString()}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                {refCode && discountPercent > 0 && basePrice > 0 && (
+                                                    <div style={{ marginTop: '0.5rem', padding: '0.45rem 0.65rem', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', fontSize: '0.78rem', color: '#065f46', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                                        <span>🎟️ Code {refCode.toUpperCase()} ({discountPercent}% off):</span>
+                                                        <span style={{ textDecoration: 'line-through', color: '#64748b' }}>₦{basePrice.toLocaleString()}</span>
+                                                        <strong style={{ color: '#047857' }}>₦{price.toLocaleString()}</strong>
+                                                    </div>
+                                                )}
+                                            </>
                                         ) : (
                                             <div style={{ padding: '0.5rem', backgroundColor: '#fffbeb', borderRadius: '0.5rem', fontSize: '0.8rem', color: '#92400e' }}>
                                                 New live cohorts opening soon! You can enroll now or browse self-paced options.
@@ -399,17 +476,26 @@ export default function RegisterClient() {
                                             Choose course to unlock:
                                         </label>
                                         {premiumCourses.length > 0 ? (
-                                            <select
-                                                value={selectedCourseId}
-                                                onChange={(e) => setSelectedCourseId(e.target.value)}
-                                                style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '0.5rem', border: '1.5px solid var(--primary-blue)', backgroundColor: '#ffffff', color: '#0f172a', fontSize: '0.875rem', fontWeight: 600, outline: 'none' }}
-                                            >
-                                                {premiumCourses.map(crs => (
-                                                    <option key={crs.id} value={crs.id}>
-                                                        {crs.title} {crs.price ? `- ₦${Number(crs.price).toLocaleString()}` : ''}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <>
+                                                <select
+                                                    value={selectedCourseId}
+                                                    onChange={(e) => setSelectedCourseId(e.target.value)}
+                                                    style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '0.5rem', border: '1.5px solid var(--primary-blue)', backgroundColor: '#ffffff', color: '#0f172a', fontSize: '0.875rem', fontWeight: 600, outline: 'none' }}
+                                                >
+                                                    {premiumCourses.map(crs => (
+                                                        <option key={crs.id} value={crs.id}>
+                                                            {crs.title} {crs.price ? `- ₦${Number(crs.price).toLocaleString()}` : ''}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                {refCode && discountPercent > 0 && basePrice > 0 && (
+                                                    <div style={{ marginTop: '0.5rem', padding: '0.45rem 0.65rem', backgroundColor: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '0.5rem', fontSize: '0.78rem', color: '#065f46', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+                                                        <span>🎟️ Code {refCode.toUpperCase()} ({discountPercent}% off):</span>
+                                                        <span style={{ textDecoration: 'line-through', color: '#64748b' }}>₦{basePrice.toLocaleString()}</span>
+                                                        <strong style={{ color: '#047857' }}>₦{price.toLocaleString()}</strong>
+                                                    </div>
+                                                )}
+                                            </>
                                         ) : (
                                             <div style={{ padding: '0.5rem', backgroundColor: '#f8fafc', borderRadius: '0.5rem', fontSize: '0.8rem', color: '#64748b' }}>
                                                 Select after registration from the student catalog.
@@ -478,8 +564,23 @@ export default function RegisterClient() {
                                             ? `Course: ${selectedCourse?.title || 'Premium Course'}`
                                             : 'Free Starter Track'}
                                     </div>
-                                    <div style={{ fontSize: '0.75rem', color: price > 0 ? '#b45309' : '#15803d', fontWeight: 600 }}>
-                                        {price > 0 ? `Tuition: ₦${price.toLocaleString()} • Payment required on next step` : 'Free Access'}
+                                    <div style={{ fontSize: '0.75rem', color: basePrice > 0 ? (discountPercent > 0 ? '#059669' : '#b45309') : '#15803d', fontWeight: 600 }}>
+                                        {basePrice > 0 ? (
+                                            discountPercent > 0 ? (
+                                                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+                                                    <span>Tuition:</span>
+                                                    <span style={{ textDecoration: 'line-through', color: '#94a3b8', fontWeight: 500 }}>₦{basePrice.toLocaleString()}</span>
+                                                    <strong style={{ color: '#059669' }}>₦{price.toLocaleString()}</strong>
+                                                    <span style={{ backgroundColor: '#dcfce7', color: '#166534', padding: '0.08rem 0.4rem', borderRadius: '0.35rem', fontSize: '0.68rem', fontWeight: 700 }}>
+                                                        {discountPercent}% OFF
+                                                    </span>
+                                                </span>
+                                            ) : (
+                                                `Tuition: ₦${basePrice.toLocaleString()} • Payment required on next step`
+                                            )
+                                        ) : (
+                                            'Free Access'
+                                        )}
                                     </div>
                                 </div>
                             </div>
@@ -492,9 +593,13 @@ export default function RegisterClient() {
                             </button>
                         </div>
 
-                        {price > 0 && (
-                            <div style={{ padding: '0.75rem 1rem', backgroundColor: '#fffbeb', border: '1px solid #fde68a', borderRadius: '0.75rem', marginBottom: '1.25rem', fontSize: '0.825rem', color: '#92400e', lineHeight: 1.4 }}>
-                                ℹ️ <strong>Payment Required:</strong> Creating your account will immediately open secure Paystack checkout for <strong>₦{price.toLocaleString()}</strong>. Your cohort enrollment will be activated once payment is confirmed.
+                        {basePrice > 0 && (
+                            <div style={{ padding: '0.75rem 1rem', backgroundColor: discountPercent > 0 ? '#ecfdf5' : '#fffbeb', border: `1px solid ${discountPercent > 0 ? '#a7f3d0' : '#fde68a'}`, borderRadius: '0.75rem', marginBottom: '1.25rem', fontSize: '0.825rem', color: discountPercent > 0 ? '#065f46' : '#92400e', lineHeight: 1.4 }}>
+                                {discountPercent > 0 ? (
+                                    <>🎟️ <strong>Discount Applied ({discountPercent}% Off):</strong> Creating your account will immediately open secure Paystack checkout for <span style={{ textDecoration: 'line-through', opacity: 0.7 }}>₦{basePrice.toLocaleString()}</span> <strong>₦{price.toLocaleString()}</strong>. Your enrollment will be activated once payment is confirmed.</>
+                                ) : (
+                                    <>ℹ️ <strong>Payment Required:</strong> Creating your account will immediately open secure Paystack checkout for <strong>₦{basePrice.toLocaleString()}</strong>. Your cohort enrollment will be activated once payment is confirmed.</>
+                                )}
                             </div>
                         )}
 
@@ -551,9 +656,23 @@ export default function RegisterClient() {
                                     style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '0.5rem', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', fontSize: '0.9rem', fontWeight: 700, letterSpacing: '0.05em', color: '#0f172a', textTransform: 'uppercase' }}
                                 />
                                 {refCode && (
-                                    <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600, marginTop: '0.35rem' }}>
-                                        ✓ Referral code will be verified and discounted at checkout.
-                                    </div>
+                                    refValidation.status === 'checking' ? (
+                                        <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600, marginTop: '0.35rem' }}>
+                                            ⏳ {refValidation.message}
+                                        </div>
+                                    ) : refValidation.status === 'valid' ? (
+                                        <div style={{ fontSize: '0.75rem', color: '#059669', fontWeight: 600, marginTop: '0.35rem' }}>
+                                            ✓ {refValidation.message}
+                                        </div>
+                                    ) : refValidation.status === 'invalid' ? (
+                                        <div style={{ fontSize: '0.75rem', color: '#dc2626', fontWeight: 600, marginTop: '0.35rem' }}>
+                                            ⚠️ {refValidation.message}
+                                        </div>
+                                    ) : (
+                                        <div style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600, marginTop: '0.35rem' }}>
+                                            Referral discounts apply automatically to paid cohorts and courses.
+                                        </div>
+                                    )
                                 )}
                             </div>
                         </div>
@@ -565,7 +684,13 @@ export default function RegisterClient() {
                             disabled={loading}
                             style={{ width: '100%', justifyContent: 'center', marginTop: '1.75rem', borderRadius: '0.75rem', padding: '0.875rem', fontWeight: 700 }}
                         >
-                            {loading ? 'Processing...' : (price > 0 ? `Proceed to Secure Payment (₦${price.toLocaleString()}) →` : 'Complete Free Registration →')}
+                            {loading
+                                ? 'Processing...'
+                                : (basePrice > 0
+                                    ? (discountPercent > 0
+                                        ? `Proceed to Secure Payment (₦${price.toLocaleString()} — ${discountPercent}% Off) →`
+                                        : `Proceed to Secure Payment (₦${basePrice.toLocaleString()}) →`)
+                                    : 'Complete Free Registration →')}
                         </Button>
                     </form>
                 )}
@@ -577,7 +702,7 @@ export default function RegisterClient() {
                         const targetId = intent === 'cohort' ? selectedCohortId : intent === 'paid' ? selectedCourseId : '';
                         const refQuery = refCode ? `&ref=${refCode.toUpperCase()}` : '';
                         const computedRedirect = redirectTo
-                            || ((intent === 'cohort' || intent === 'paid') && targetId && price > 0
+                            || ((intent === 'cohort' || intent === 'paid') && targetId && basePrice > 0
                                 ? `/checkout?type=${intent === 'cohort' ? 'cohort' : 'course'}&id=${targetId}${refQuery}`
                                 : null);
                         return (

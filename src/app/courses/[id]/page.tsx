@@ -20,6 +20,7 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
     const [loading, setLoading] = useState(true);
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
     const [refCode, setRefCode] = useState('');
+    const [discountPercent, setDiscountPercent] = useState(0);
 
     useEffect(() => {
         if (typeof window !== 'undefined') {
@@ -27,6 +28,41 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
             if (paramRef) setRefCode(paramRef.toUpperCase());
         }
     }, []);
+
+    useEffect(() => {
+        const coursePrice = Number(course?.price || 0);
+        if (!refCode || !course?.id || course?.tier !== 'paid' || coursePrice <= 0) {
+            setDiscountPercent(0);
+            return;
+        }
+        let cancelled = false;
+        fetch('/api/checkout/validate-code', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                code: refCode,
+                checkoutType: 'course',
+                itemId: course.id,
+                itemCourseId: null,
+                itemPrice: coursePrice
+            })
+        })
+            .then(r => r.json())
+            .then(data => {
+                if (!cancelled && data?.valid) {
+                    setDiscountPercent(Number(data.discountPercent || 0));
+                } else if (!cancelled) {
+                    setDiscountPercent(0);
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setDiscountPercent(0);
+            });
+        return () => { cancelled = true; };
+    }, [refCode, course?.id, course?.tier, course?.price]);
+
+    const rawCoursePrice = Number(course?.price || 0);
+    const finalCoursePrice = Math.max(0, rawCoursePrice - Math.round(rawCoursePrice * (discountPercent / 100)));
 
     useEffect(() => {
         let isMounted = true;
@@ -103,7 +139,11 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                         {user ? (
                             <Link href={course.tier === 'paid' ? `/checkout?type=course&id=${course.id}${refCode ? `&ref=${encodeURIComponent(refCode)}` : ''}` : `/student/courses/${course.id}`}>
                                 <Button variant="accent" size="lg" style={{ fontWeight: 700, padding: '1rem 2.5rem', fontSize: '1.1rem', boxShadow: '0 10px 15px -3px rgba(0, 168, 156, 0.3)' }}>
-                                    {course.tier === 'paid' ? `Enroll for ₦${course.price?.toLocaleString() || '0'}` : 'Enroll for Free'}
+                                    {course.tier === 'paid'
+                                        ? (discountPercent > 0
+                                            ? `Enroll for ₦${finalCoursePrice.toLocaleString()} (${discountPercent}% Off)`
+                                            : `Enroll for ₦${course.price?.toLocaleString() || '0'}`)
+                                        : 'Enroll for Free'}
                                 </Button>
                             </Link>
                         ) : (
@@ -113,7 +153,11 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                                 size="lg" 
                                 style={{ fontWeight: 700, padding: '1rem 2.5rem', fontSize: '1.1rem', boxShadow: '0 10px 15px -3px rgba(0, 168, 156, 0.3)' }}
                             >
-                                {course.tier === 'paid' ? `Enroll for ₦${course.price?.toLocaleString() || '0'}` : 'Enroll for Free'}
+                                {course.tier === 'paid'
+                                    ? (discountPercent > 0
+                                        ? `Enroll for ₦${finalCoursePrice.toLocaleString()} (${discountPercent}% Off)`
+                                        : `Enroll for ₦${course.price?.toLocaleString() || '0'}`)
+                                    : 'Enroll for Free'}
                             </Button>
                         )}
                     </div>
@@ -196,7 +240,23 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                             <hr style={{ margin: '2rem 0', borderColor: '#e2e8f0' }} />
                             
                             <div style={{ fontWeight: 700, fontSize: '2rem', color: '#0f172a', marginBottom: '1rem', textAlign: 'center' }}>
-                                {course.tier === 'paid' ? `₦${course.price?.toLocaleString() || '0'}` : 'Free'}
+                                {course.tier === 'paid' ? (
+                                    discountPercent > 0 ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem' }}>
+                                            <div style={{ fontSize: '1rem', color: '#94a3b8', textDecoration: 'line-through', fontWeight: 500 }}>
+                                                ₦{rawCoursePrice.toLocaleString()}
+                                            </div>
+                                            <div style={{ color: '#059669' }}>
+                                                ₦{finalCoursePrice.toLocaleString()}
+                                            </div>
+                                            <span style={{ fontSize: '0.75rem', fontWeight: 700, backgroundColor: '#dcfce7', color: '#166534', padding: '0.2rem 0.65rem', borderRadius: '9999px' }}>
+                                                🎟️ {discountPercent}% Off ({refCode})
+                                            </span>
+                                        </div>
+                                    ) : (
+                                        `₦${course.price?.toLocaleString() || '0'}`
+                                    )
+                                ) : 'Free'}
                             </div>
                             
                             {user ? (
