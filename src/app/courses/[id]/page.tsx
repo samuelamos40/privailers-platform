@@ -19,6 +19,14 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
     const [modules, setModules] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
+    const [refCode, setRefCode] = useState('');
+
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            const paramRef = new URLSearchParams(window.location.search).get('ref');
+            if (paramRef) setRefCode(paramRef.toUpperCase());
+        }
+    }, []);
 
     useEffect(() => {
         let isMounted = true;
@@ -93,7 +101,7 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                     </p>
                     <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap' }}>
                         {user ? (
-                            <Link href={course.tier === 'paid' ? `/checkout?type=course&id=${course.id}` : `/student/courses/${course.id}`}>
+                            <Link href={course.tier === 'paid' ? `/checkout?type=course&id=${course.id}${refCode ? `&ref=${encodeURIComponent(refCode)}` : ''}` : `/student/courses/${course.id}`}>
                                 <Button variant="accent" size="lg" style={{ fontWeight: 700, padding: '1rem 2.5rem', fontSize: '1.1rem', boxShadow: '0 10px 15px -3px rgba(0, 168, 156, 0.3)' }}>
                                     {course.tier === 'paid' ? `Enroll for ₦${course.price?.toLocaleString() || '0'}` : 'Enroll for Free'}
                                 </Button>
@@ -192,7 +200,7 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                             </div>
                             
                             {user ? (
-                                <Link href={course.tier === 'paid' ? `/checkout?type=course&id=${course.id}` : `/student/courses/${course.id}`} style={{ display: 'block' }}>
+                                <Link href={course.tier === 'paid' ? `/checkout?type=course&id=${course.id}${refCode ? `&ref=${encodeURIComponent(refCode)}` : ''}` : `/student/courses/${course.id}`} style={{ display: 'block' }}>
                                     <Button variant="primary" style={{ width: '100%', justifyContent: 'center', padding: '1rem', fontSize: '1.1rem' }}>
                                         {course.tier === 'paid' ? 'Proceed to Payment' : 'Start Learning'}
                                     </Button>
@@ -220,7 +228,7 @@ export default function CourseDetailsPage({ params }: { params: Promise<{ id: st
                 onClose={() => setIsLoginModalOpen(false)}
                 redirectAfterAuth={
                     course?.tier === 'paid' 
-                        ? `/checkout?type=course&id=${course.id}` 
+                        ? `/checkout?type=course&id=${course.id}${refCode ? `&ref=${encodeURIComponent(refCode)}` : ''}` 
                         : `/student/courses/${course.id}`
                 }
             />

@@ -12,9 +12,9 @@ const resend = new Resend(process.env.RESEND_API_KEY || 're_123_dummy_build_key'
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName, referralCode } = body;
+        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName, pendingPassword, referralCode } = body;
 
-        if (!reference || !userId) {
+        if (!reference || (!userId && !bodyEmail)) {
             return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 });
         }
 
@@ -45,17 +45,49 @@ export async function POST(req: Request) {
         }
 
         if (isSuccess) {
+            // Resolve or create the student account ONLY after Paystack payment is confirmed
+            let resolvedUserId = userId;
+            const resolvedEmail = (bodyEmail || customerEmail || '').trim().toLowerCase();
+
+            if (!resolvedUserId && resolvedEmail) {
+                if (pendingPassword) {
+                    const { data: created, error: createErr } = await supabase.auth.admin.createUser({
+                        email: resolvedEmail,
+                        password: pendingPassword,
+                        email_confirm: true,
+                        user_metadata: {
+                            full_name: bodyName || 'Student',
+                            role: 'student'
+                        }
+                    });
+                    if (!createErr && created?.user?.id) {
+                        resolvedUserId = created.user.id;
+                    }
+                }
+                if (!resolvedUserId) {
+                    const { data: existingUsers } = await supabase.auth.admin.listUsers({ perPage: 1000 });
+                    const matched = existingUsers?.users?.find((u: any) => (u.email || '').toLowerCase() === resolvedEmail);
+                    if (matched?.id) {
+                        resolvedUserId = matched.id;
+                    }
+                }
+            }
+
+            if (!resolvedUserId) {
+                return NextResponse.json({ error: 'Could not resolve or create student account after payment.' }, { status: 400 });
+            }
+
             // Ensure user record exists in public.users before creating foreign-key linked enrollment
             const { data: existingProfile } = await supabase
                 .from('users')
                 .select('id, full_name, email')
-                .eq('id', userId)
+                .eq('id', resolvedUserId)
                 .maybeSingle();
 
-            if (!existingProfile && (bodyEmail || customerEmail)) {
+            if (!existingProfile && resolvedEmail) {
                 await supabase.from('users').upsert([{
-                    id: userId,
-                    email: bodyEmail || customerEmail,
+                    id: resolvedUserId,
+                    email: resolvedEmail,
                     full_name: bodyName || 'Student',
                     role: 'student'
                 }], { onConflict: 'id', ignoreDuplicates: true });
@@ -65,7 +97,7 @@ export async function POST(req: Request) {
             const { data: existing } = await supabase
                 .from('enrollments')
                 .select('*')
-                .eq('user_id', userId)
+                .eq('user_id', resolvedUserId)
                 .match(cohortId ? { cohort_id: cohortId } : { course_id: courseId })
                 .maybeSingle();
 
@@ -73,7 +105,7 @@ export async function POST(req: Request) {
                 await supabase.from('enrollments').update({ status: 'active' }).eq('id', existing.id);
             } else {
                 await supabase.from('enrollments').insert([{
-                    user_id: userId,
+                    user_id: resolvedUserId,
                     course_id: courseId || null,
                     cohort_id: cohortId || null,
                     status: 'active',
@@ -99,8 +131,8 @@ export async function POST(req: Request) {
                             const commissionAmount = Math.round(amountPaid * (parseFloat(amb.commission_rate || 0) / 100));
                             await supabase.from('referrals').insert([{
                                 ambassador_id: amb.id,
-                                referred_user_id: userId,
-                                referred_email: bodyEmail || customerEmail || '',
+                                referred_user_id: resolvedUserId,
+                                referred_email: resolvedEmail,
                                 course_id: courseId || null,
                                 cohort_id: cohortId || null,
                                 amount_paid: amountPaid,
@@ -125,7 +157,7 @@ export async function POST(req: Request) {
                 const { data: userProfile } = await supabase
                     .from('users')
                     .select('full_name, email')
-                    .eq('id', userId)
+                    .eq('id', resolvedUserId)
                     .single();
 
                 const studentEmail = userProfile?.email || customerEmail;

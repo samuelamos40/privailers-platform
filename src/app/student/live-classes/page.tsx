@@ -185,13 +185,7 @@ export default function StudentLiveClassesPage() {
         if (!user || !targetCohort) return;
         
         if (cohortPrice > 0) {
-            setIsProcessing(true);
-            initializePayment({
-                onSuccess: async () => {
-                    await finalizeEnrollment();
-                },
-                onClose: () => setIsProcessing(false)
-            } as any);
+            router.push(`/checkout?type=cohort&id=${targetCohort.id}`);
         } else {
             await finalizeEnrollment();
         }

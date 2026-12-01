@@ -366,11 +366,22 @@ export default function StudentCoursesPage() {
 
                                             <div style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                                 <span style={{ fontWeight: 700, color: '#0f172a' }}>₦{cohort.price?.toLocaleString() || cohort.course?.price?.toLocaleString() || '0'}</span>
-                                                <Link href={cohort.course_id ? `/student/courses/${cohort.course_id}?cohortId=${cohort.id}` : `/student/live-classes?cohortId=${cohort.id}`}>
-                                                    <button style={{ padding: '0.5rem 1rem', backgroundColor: '#2563eb', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: 700, cursor: 'pointer' }}>
-                                                        Join Batch →
-                                                    </button>
-                                                </Link>
+                                                {(() => {
+                                                    const cPrice = Number(cohort.price || cohort.course?.price || 0);
+                                                    const isAlreadyEnrolled = enrollments.some((e: any) => e.cohort_id === cohort.id && e.status === 'active');
+                                                    const joinUrl = isAlreadyEnrolled
+                                                        ? (cohort.course_id ? `/student/courses/${cohort.course_id}?cohortId=${cohort.id}` : `/student/courses/${cohort.id}`)
+                                                        : cPrice > 0
+                                                            ? `/checkout?type=cohort&id=${cohort.id}`
+                                                            : (cohort.course_id ? `/student/courses/${cohort.course_id}?cohortId=${cohort.id}` : `/student/live-classes?cohortId=${cohort.id}`);
+                                                    return (
+                                                        <Link href={joinUrl}>
+                                                            <button style={{ padding: '0.5rem 1rem', backgroundColor: isAlreadyEnrolled ? '#059669' : '#2563eb', color: 'white', border: 'none', borderRadius: '0.5rem', fontWeight: 700, cursor: 'pointer' }}>
+                                                                {isAlreadyEnrolled ? 'Open Batch →' : 'Join Batch →'}
+                                                            </button>
+                                                        </Link>
+                                                    );
+                                                })()}
                                             </div>
                                         </div>
                                     </LightCard>

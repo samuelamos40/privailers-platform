@@ -39,8 +39,21 @@ export default function CheckoutClient() {
             const paramEmail = searchParams.get('email');
             const paramName = searchParams.get('name');
 
+            let pendingReg: any = null;
+            try {
+                const rawPending = sessionStorage.getItem('privailers_pending_registration');
+                if (rawPending) pendingReg = JSON.parse(rawPending);
+            } catch {}
+
             const { data: { user: sessionUser } } = await supabase.auth.getUser();
-            if (paramUid && paramEmail) {
+            if (pendingReg?.email && pendingReg?.password) {
+                setUser({
+                    id: null,
+                    email: pendingReg.email,
+                    full_name: pendingReg.fullName || 'Student',
+                    pendingPassword: pendingReg.password
+                });
+            } else if (paramUid && paramEmail) {
                 setUser({
                     id: paramUid,
                     email: paramEmail,
@@ -53,7 +66,8 @@ export default function CheckoutClient() {
                     full_name: sessionUser.user_metadata?.full_name || ''
                 });
             } else {
-                router.push('/login');
+                const currentUrl = typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/checkout';
+                router.push(`/login?redirectTo=${encodeURIComponent(currentUrl)}`);
                 return;
             }
 
@@ -111,10 +125,48 @@ export default function CheckoutClient() {
         }
 
         if (error || !data) {
-            setPromoStatus('invalid');
-            setPromoError('Invalid or expired code. Please check and try again.');
+            // Also check standard admin coupons table
+            const { data: coupon } = await supabase
+                .from('coupons')
+                .select('*')
+                .eq('code', codeToCheck)
+                .eq('is_active', true)
+                .maybeSingle();
+
+            if (!coupon) {
+                setPromoStatus('invalid');
+                setPromoError('Invalid or expired code. Please check and try again.');
+                setAmbassador(null);
+                setDiscountPercent(0);
+                return;
+            }
+
+            if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
+                setPromoStatus('invalid');
+                setPromoError('This coupon code has expired.');
+                setAmbassador(null);
+                setDiscountPercent(0);
+                return;
+            }
+
+            const activeTypeC = ctx ? ctx.checkoutType : type;
+            const activeIdC = ctx ? ctx.id : searchParams.get('id');
+            const activeItemC = ctx ? ctx.fetchedItem : item;
+            if (coupon.course_id && !((activeTypeC === 'course' && activeIdC === coupon.course_id) || (activeTypeC === 'cohort' && activeItemC?.course_id === coupon.course_id))) {
+                setPromoStatus('invalid');
+                setPromoError('This coupon code is not valid for this program.');
+                setAmbassador(null);
+                setDiscountPercent(0);
+                return;
+            }
+
+            const origPrice = Number(activeItemC?.price || 0);
+            const pct = coupon.discount_type === 'percentage'
+                ? parseFloat(coupon.discount_value || 0)
+                : (origPrice > 0 ? Math.min(100, (parseFloat(coupon.discount_value || 0) / origPrice) * 100) : 0);
+            setPromoStatus('valid');
             setAmbassador(null);
-            setDiscountPercent(0);
+            setDiscountPercent(pct);
             return;
         }
 
@@ -178,9 +230,10 @@ export default function CheckoutClient() {
                 reference: reference.reference || reference.transaction,
                 courseId: type === 'cohort' ? item.course_id : item.id,
                 cohortId: type === 'cohort' ? item.id : null,
-                userId: user.id,
+                userId: user.id || null,
                 studentEmail: user.email,
                 studentName: user.full_name,
+                pendingPassword: user.pendingPassword || null,
                 referralCode: ambassador ? ambassador.referral_code : (promoStatus === 'valid' ? promoCode.trim().toUpperCase() : null)
             })
         });
@@ -188,15 +241,25 @@ export default function CheckoutClient() {
         const data = await res.json();
 
         if (data.success) {
+            try {
+                if (user.pendingPassword && user.email) {
+                    sessionStorage.removeItem('privailers_pending_registration');
+                    await supabase.auth.signInWithPassword({
+                        email: user.email,
+                        password: user.pendingPassword
+                    });
+                }
+            } catch {}
+
             alert("Payment successful! Welcome to the classroom 🎓");
             if (type === 'cohort') {
                 if (item.course_id) {
-                    router.push(`/student/courses/${item.course_id}?cohortId=${item.id}`);
+                    window.location.href = `/student/courses/${item.course_id}?cohortId=${item.id}`;
                 } else {
-                    router.push('/student/courses');
+                    window.location.href = `/student/courses/${item.id}`;
                 }
             } else {
-                router.push(`/student/courses/${item.id}`);
+                window.location.href = `/student/courses/${item.id}`;
             }
         } else {
             alert("Payment verification failed: " + data.error);

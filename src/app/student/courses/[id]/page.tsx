@@ -308,12 +308,19 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
     const handleEnroll = async () => {
         if (!user || !course) return;
 
+        const requiredPrice = Number(targetCohort?.price || course.price || 0);
+        if (requiredPrice > 0 || course.tier === 'paid') {
+            router.push(`/checkout?type=${targetCohort || course.isCohortOnly ? 'cohort' : 'course'}&id=${targetCohort?.id || course.id}`);
+            return;
+        }
+
         try {
             const { error } = await supabase
                 .from('enrollments')
                 .insert([{
                     user_id: user.id,
-                    course_id: course.id,
+                    course_id: course.isCohortOnly ? null : course.id,
+                    cohort_id: targetCohort?.id || (course.isCohortOnly ? course.id : null),
                     status: 'active',
                     progress: 0
                 }]);
@@ -339,6 +346,10 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
         const currentUpgradeFee = Math.max(0, cohortPrice - userPricePaid);
 
         if (currentUpgradeFee > 0) {
+            if (!enrollment) {
+                router.push(`/checkout?type=cohort&id=${cohort.id}`);
+                return;
+            }
             setPendingCohort(cohort);
             // The payment trigger is in an effect watching pendingCohort
         } else {
@@ -1035,45 +1046,28 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
                                     Or <button onClick={() => setTargetCohort(null)} style={{ background: 'none', border: 'none', color: '#3b82f6', cursor: 'pointer', fontWeight: 600 }}>view standard course options</button>
                                 </div>
                             </>
-                        ) : course.tier === 'paid' ? (
+                        ) : (course.tier === 'paid' || Number(course.price || 0) > 0) ? (
                             <>
                                 <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🔒</div>
                                 <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '0.5rem' }}>
                                     Content Locked
                                 </h2>
                                 <p style={{ maxWidth: '400px', color: '#94a3b8', marginBottom: '2rem' }}>
-                                    This is a <strong>Premium Course</strong>. You need to purchase it to access the video content.
+                                    {course.isCohortOnly
+                                        ? 'Payment is required to unlock this mentored batch.'
+                                        : <>This is a <strong>Premium Course</strong>. You need to purchase it to access the video content.</>}
                                 </p>
-                                <Button variant="primary" size="lg" onClick={handlePurchase} style={{ marginBottom: '1.5rem' }}>
-                                    Unlock Course for {appliedCoupon ? (
-                                        <>
-                                            <span style={{ textDecoration: 'line-through', opacity: 0.6, fontSize: '0.8em', marginRight: '0.5rem' }}>
-                                                ₦{course.price?.toLocaleString()}
-                                            </span>
-                                            ₦{discountedPrice.toLocaleString()}
-                                        </>
-                                    ) : (
-                                        `₦${course.price?.toLocaleString() || '0'}`
-                                    )}
+                                <Button
+                                    variant="primary"
+                                    size="lg"
+                                    onClick={() => router.push(`/checkout?type=${course.isCohortOnly ? 'cohort' : 'course'}&id=${course.id}`)}
+                                    style={{ marginBottom: '1rem' }}
+                                >
+                                    Proceed to Checkout (₦{Number(course.price || 0).toLocaleString()}) →
                                 </Button>
-
-                                {/* Coupon Input */}
-                                <div style={{ maxWidth: '300px', margin: '0 auto' }}>
-                                    <div style={{ display: 'flex', gap: '0.5rem' }}>
-                                        <input 
-                                            type="text"
-                                            placeholder="Coupon Code"
-                                            value={couponCode}
-                                            onChange={e => setCouponCode(e.target.value)}
-                                            style={{
-                                                flex: 1, padding: '0.5rem 0.75rem', borderRadius: '0.5rem', border: '1px solid #475569',
-                                                backgroundColor: 'rgba(255,255,255,0.05)', color: 'white'
-                                            }}
-                                        />
-                                        <Button size="sm" variant="outline" onClick={handleApplyCoupon}>Apply</Button>
-                                    </div>
-                                    {couponError && <div style={{ fontSize: '0.75rem', color: '#f87171', marginTop: '0.5rem' }}>{couponError}</div>}
-                                </div>
+                                <p style={{ fontSize: '0.85rem', color: '#94a3b8', margin: 0 }}>
+                                    Have a referral or coupon code? Enter it on the checkout page.
+                                </p>
                             </>
                         ) : (
                             <>

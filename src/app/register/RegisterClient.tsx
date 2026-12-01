@@ -140,7 +140,7 @@ export default function RegisterClient() {
 
                 if (intent === 'cohort' && selectedCohortId) {
                     const cohort = activeCohorts.find(c => c.id === selectedCohortId);
-                    if (cohort) {
+                    if (cohort && Number(cohort.price || 0) === 0) {
                         await supabase.from('enrollments').insert([
                             {
                                 user_id: targetUserId,
@@ -150,14 +150,6 @@ export default function RegisterClient() {
                             }
                         ]);
                     }
-                } else if (intent === 'paid' && selectedCourseId) {
-                    await supabase.from('enrollments').insert([
-                        {
-                            user_id: targetUserId,
-                            course_id: selectedCourseId,
-                            status: 'active'
-                        }
-                    ]);
                 }
             }
 
@@ -238,64 +230,21 @@ export default function RegisterClient() {
         }
 
         if ((intent === 'cohort' || intent === 'paid') && price > 0) {
-            // Redirect to checkout with referral code so discount + commission tracking happens securely
-            const courseId = intent === 'cohort' ? selectedCohortId : selectedCourseId;
+            // Do NOT create user account or enrollment before Paystack confirms payment.
+            // Store pending registration details in sessionStorage and verify payment on /checkout first.
+            const targetItemId = intent === 'cohort' ? selectedCohortId : selectedCourseId;
             const checkoutType = intent === 'cohort' ? 'cohort' : 'course';
 
-            const { data: authData, error: authError } = await supabase.auth.signUp({
-                email: formData.email,
-                password: formData.password,
-                options: {
-                    data: {
-                        full_name: formData.fullName,
-                        role: 'student'
-                    }
-                }
-            });
+            try {
+                sessionStorage.setItem('privailers_pending_registration', JSON.stringify({
+                    fullName: formData.fullName.trim(),
+                    email: formData.email.trim(),
+                    password: formData.password
+                }));
+            } catch {}
 
-            let targetUserId = authData?.user?.id || '';
-
-            if (authError) {
-                const msg = authError.message?.toLowerCase() || '';
-                if (msg.includes('already registered') || msg.includes('already exists')) {
-                    const { data: loginData, error: loginErr } = await supabase.auth.signInWithPassword({
-                        email: formData.email,
-                        password: formData.password
-                    });
-                    if (loginErr) {
-                        setError('An account with this email already exists. Please verify your password or sign in to continue.');
-                        setLoading(false);
-                        return;
-                    }
-                    targetUserId = loginData.user?.id || '';
-                } else {
-                    setError(authError.message);
-                    setLoading(false);
-                    return;
-                }
-            } else {
-                // Sign in newly created user
-                const { data: loginData } = await supabase.auth.signInWithPassword({ email: formData.email, password: formData.password });
-                if (!targetUserId && loginData?.user?.id) {
-                    targetUserId = loginData.user.id;
-                }
-            }
-
-            if (targetUserId) {
-                await supabase.from('users').upsert([{
-                    id: targetUserId,
-                    email: formData.email,
-                    full_name: formData.fullName,
-                    role: 'student'
-                }], { onConflict: 'id', ignoreDuplicates: true });
-            }
-
-            // Direct forward to checkout (Welcome & Receipt email will be sent upon payment confirmation)
             const refParam = refCode ? `&ref=${refCode.toUpperCase()}` : '';
-            const studentParams = targetUserId
-                ? `&uid=${encodeURIComponent(targetUserId)}&email=${encodeURIComponent(formData.email)}&name=${encodeURIComponent(formData.fullName)}`
-                : '';
-            router.push(`/checkout?type=${checkoutType}&id=${courseId}${refParam}${studentParams}`);
+            router.push(`/checkout?type=${checkoutType}&id=${targetItemId}${refParam}`);
         } else {
             executeRegistration();
         }
@@ -624,9 +573,19 @@ export default function RegisterClient() {
                 {/* Footer */}
                 <div style={{ textAlign: 'center', fontSize: '0.875rem', color: '#64748b', marginTop: '2rem' }}>
                     Already have an account?{' '}
-                    <Link href={redirectTo ? `/login?redirectTo=${encodeURIComponent(redirectTo)}` : "/login"} style={{ color: '#003366', fontWeight: 700, textDecoration: 'none' }}>
-                        Sign In here
-                    </Link>
+                    {(() => {
+                        const targetId = intent === 'cohort' ? selectedCohortId : intent === 'paid' ? selectedCourseId : '';
+                        const refQuery = refCode ? `&ref=${refCode.toUpperCase()}` : '';
+                        const computedRedirect = redirectTo
+                            || ((intent === 'cohort' || intent === 'paid') && targetId && price > 0
+                                ? `/checkout?type=${intent === 'cohort' ? 'cohort' : 'course'}&id=${targetId}${refQuery}`
+                                : null);
+                        return (
+                            <Link href={computedRedirect ? `/login?redirectTo=${encodeURIComponent(computedRedirect)}` : "/login"} style={{ color: '#003366', fontWeight: 700, textDecoration: 'none' }}>
+                                Sign In here
+                            </Link>
+                        );
+                    })()}
                 </div>
             </div>
         </div>
