@@ -16,13 +16,15 @@ function AmbassadorPortalContent() {
     const [needsEmail, setNeedsEmail] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [infoNotice, setInfoNotice] = useState('');
     const [copied, setCopied] = useState(false);
     const [portalData, setPortalData] = useState<any>(null);
 
-    const fetchPortal = async (lookupCode: string, lookupEmail: string) => {
+    const fetchPortal = async (lookupCode: string, lookupEmail: string, isAutoLoad = false) => {
         if (!lookupCode.trim()) return;
         setLoading(true);
         setError('');
+        setInfoNotice('');
         try {
             const res = await fetch('/api/ambassador/stats', {
                 method: 'POST',
@@ -32,7 +34,11 @@ function AmbassadorPortalContent() {
             const data = await res.json();
             if (!res.ok) {
                 if (data.requiresEmail) setNeedsEmail(true);
-                setError(data.error || 'Could not load ambassador stats.');
+                if (isAutoLoad && data.requiresEmail) {
+                    setInfoNotice(`Enter your registered ambassador email to unlock the ${lookupCode.toUpperCase()} dashboard.`);
+                } else {
+                    setError(data.error || 'Could not load ambassador stats.');
+                }
                 setPortalData(null);
             } else {
                 setPortalData(data);
@@ -46,7 +52,7 @@ function AmbassadorPortalContent() {
 
     useEffect(() => {
         if (initialCode) {
-            fetchPortal(initialCode, '');
+            fetchPortal(initialCode, '', true);
         }
     }, [initialCode]);
 
@@ -109,6 +115,11 @@ function AmbassadorPortalContent() {
                                     onChange={(e) => setEmail(e.target.value)}
                                     required={needsEmail}
                                 />
+                            )}
+                            {infoNotice && (
+                                <div style={{ padding: '0.75rem', backgroundColor: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e40af', borderRadius: '0.5rem', fontSize: '0.875rem' }}>
+                                    {infoNotice}
+                                </div>
                             )}
                             {error && (
                                 <div style={{ padding: '0.75rem', backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', borderRadius: '0.5rem', fontSize: '0.875rem' }}>

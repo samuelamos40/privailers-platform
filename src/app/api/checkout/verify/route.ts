@@ -12,7 +12,7 @@ const resend = new Resend(process.env.RESEND_API_KEY || 're_123_dummy_build_key'
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName } = body;
+        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName, referralCode } = body;
 
         if (!reference || !userId) {
             return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 });
@@ -79,6 +79,40 @@ export async function POST(req: Request) {
                     status: 'active',
                     progress: 0
                 }]);
+            }
+
+            // Record ambassador referral atomically on verified payment
+            const cleanRefCode = (referralCode || '').trim().toUpperCase();
+            if (cleanRefCode && amountPaid > 0) {
+                try {
+                    const { data: amb } = await supabase
+                        .from('ambassadors')
+                        .select('*')
+                        .eq('referral_code', cleanRefCode)
+                        .eq('is_active', true)
+                        .maybeSingle();
+
+                    if (amb) {
+                        const commissionAmount = Math.round(amountPaid * (parseFloat(amb.commission_rate || 0) / 100));
+                        await supabase.from('referrals').insert([{
+                            ambassador_id: amb.id,
+                            referred_user_id: userId,
+                            referred_email: bodyEmail || customerEmail || '',
+                            course_id: courseId || null,
+                            cohort_id: cohortId || null,
+                            amount_paid: amountPaid,
+                            commission_amount: commissionAmount,
+                            commission_paid: false
+                        }]);
+
+                        await supabase.from('ambassadors').update({
+                            total_referrals: (amb.total_referrals || 0) + 1,
+                            total_earned: parseFloat(amb.total_earned || 0) + commissionAmount
+                        }).eq('id', amb.id);
+                    }
+                } catch (refErr) {
+                    console.error("Non-blocking referral logging error:", refErr);
+                }
             }
 
             // Attempt to send branded payment receipt email asynchronously

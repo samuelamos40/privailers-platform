@@ -127,7 +127,7 @@ export default function CheckoutClient() {
     const initializePayment = usePaystackPayment(config as any);
 
     const handleSuccess = async (reference: any) => {
-        // 1. Verify payment & enroll
+        // 1. Verify payment, enroll & record ambassador referral on server
         const res = await fetch('/api/checkout/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -137,33 +137,12 @@ export default function CheckoutClient() {
                 cohortId: type === 'cohort' ? item.id : null,
                 userId: user.id,
                 studentEmail: user.email,
-                studentName: user.full_name
+                studentName: user.full_name,
+                referralCode: ambassador ? ambassador.referral_code : (promoStatus === 'valid' ? promoCode.trim().toUpperCase() : null)
             })
         });
 
         const data = await res.json();
-
-        // 2. Record ambassador referral if applicable
-        if (ambassador && finalPrice > 0) {
-            const commissionAmount = Math.round(finalPrice * (parseFloat(ambassador.commission_rate) / 100));
-
-            await supabase.from('referrals').insert([{
-                ambassador_id: ambassador.id,
-                referred_user_id: user.id,
-                referred_email: user.email,
-                course_id: type === 'cohort' ? item.course_id : item.id,
-                cohort_id: type === 'cohort' ? item.id : null,
-                amount_paid: finalPrice,
-                commission_amount: commissionAmount,
-                commission_paid: false
-            }]);
-
-            // Update ambassador running totals
-            await supabase.from('ambassadors').update({
-                total_referrals: (ambassador.total_referrals || 0) + 1,
-                total_earned: parseFloat(ambassador.total_earned || 0) + commissionAmount
-            }).eq('id', ambassador.id);
-        }
 
         if (data.success) {
             alert("Payment successful! Welcome to the classroom 🎓");

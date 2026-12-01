@@ -171,10 +171,13 @@ export default function RegisterClient() {
                     .maybeSingle();
                 
                 if (amb) {
+                    const cohortObj = intent === 'cohort' ? activeCohorts.find(c => c.id === selectedCohortId) : null;
                     await supabase.from('referrals').insert([{
                         ambassador_id: amb.id,
                         referred_user_id: targetUserId,
                         referred_email: formData.email,
+                        course_id: cohortObj ? (cohortObj.course_id || null) : (intent === 'paid' && selectedCourseId ? selectedCourseId : null),
+                        cohort_id: cohortObj ? cohortObj.id : null,
                         amount_paid: 0,
                         commission_amount: 0,
                         commission_paid: false
