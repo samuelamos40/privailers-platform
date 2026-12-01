@@ -106,97 +106,41 @@ export default function CheckoutClient() {
         setPromoStatus('checking');
         setPromoError('');
 
-        let { data, error } = await supabase
-            .from('ambassadors')
-            .select('*, course:courses(title), cohort:cohorts(name)')
-            .eq('referral_code', codeToCheck)
-            .eq('is_active', true)
-            .single();
-
-        if (error && error.message?.includes('relationship')) {
-            const fb = await supabase
-                .from('ambassadors')
-                .select('*')
-                .eq('referral_code', codeToCheck)
-                .eq('is_active', true)
-                .single();
-            data = fb.data;
-            error = fb.error;
-        }
-
-        if (error || !data) {
-            // Also check standard admin coupons table
-            const { data: coupon } = await supabase
-                .from('coupons')
-                .select('*')
-                .eq('code', codeToCheck)
-                .eq('is_active', true)
-                .maybeSingle();
-
-            if (!coupon) {
-                setPromoStatus('invalid');
-                setPromoError('Invalid or expired code. Please check and try again.');
-                setAmbassador(null);
-                setDiscountPercent(0);
-                return;
-            }
-
-            if (coupon.expires_at && new Date(coupon.expires_at) < new Date()) {
-                setPromoStatus('invalid');
-                setPromoError('This coupon code has expired.');
-                setAmbassador(null);
-                setDiscountPercent(0);
-                return;
-            }
-
-            const activeTypeC = ctx ? ctx.checkoutType : type;
-            const activeIdC = ctx ? ctx.id : searchParams.get('id');
-            const activeItemC = ctx ? ctx.fetchedItem : item;
-            if (coupon.course_id && !((activeTypeC === 'course' && activeIdC === coupon.course_id) || (activeTypeC === 'cohort' && activeItemC?.course_id === coupon.course_id))) {
-                setPromoStatus('invalid');
-                setPromoError('This coupon code is not valid for this program.');
-                setAmbassador(null);
-                setDiscountPercent(0);
-                return;
-            }
-
-            const origPrice = Number(activeItemC?.price || 0);
-            const pct = coupon.discount_type === 'percentage'
-                ? parseFloat(coupon.discount_value || 0)
-                : (origPrice > 0 ? Math.min(100, (parseFloat(coupon.discount_value || 0) / origPrice) * 100) : 0);
-            setPromoStatus('valid');
-            setAmbassador(null);
-            setDiscountPercent(pct);
-            return;
-        }
-
         const activeType = ctx ? ctx.checkoutType : type;
         const activeId = ctx ? ctx.id : searchParams.get('id');
         const activeItem = ctx ? ctx.fetchedItem : item;
 
-        // Enforce optional cohort/course restriction
-        if (data.cohort_id && !(activeType === 'cohort' && activeId === data.cohort_id)) {
+        try {
+            const res = await fetch('/api/checkout/validate-code', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    code: codeToCheck,
+                    checkoutType: activeType,
+                    itemId: activeId,
+                    itemCourseId: activeItem?.course_id || null,
+                    itemPrice: Number(activeItem?.price || 0)
+                })
+            });
+            const data = await res.json();
+
+            if (!res.ok || !data.valid) {
+                setPromoStatus('invalid');
+                setPromoError(data.error || 'Invalid or expired code. Please check and try again.');
+                setAmbassador(null);
+                setDiscountPercent(0);
+                return;
+            }
+
+            setPromoStatus('valid');
+            setAmbassador(data.source === 'ambassador' ? { referral_code: data.referralCode } : null);
+            setDiscountPercent(Number(data.discountPercent || 0));
+        } catch {
             setPromoStatus('invalid');
-            setPromoError(`This code is only valid for the ${data.cohort?.name || 'assigned'} cohort.`);
+            setPromoError('Could not validate code. Please try again.');
             setAmbassador(null);
             setDiscountPercent(0);
-            return;
         }
-
-        const matchesCourse =
-            (activeType === 'course' && activeId === data.course_id) ||
-            (activeType === 'cohort' && activeItem?.course_id === data.course_id);
-        if (data.course_id && !matchesCourse) {
-            setPromoStatus('invalid');
-            setPromoError(`This code is only valid for ${data.course?.title || 'the assigned course'}.`);
-            setAmbassador(null);
-            setDiscountPercent(0);
-            return;
-        }
-
-        setPromoStatus('valid');
-        setAmbassador(data);
-        setDiscountPercent(parseFloat(data.discount_value || 0));
     };
 
     const removePromo = () => {
