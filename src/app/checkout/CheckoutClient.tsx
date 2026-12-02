@@ -23,6 +23,7 @@ export default function CheckoutClient() {
     const [promoError, setPromoError] = useState('');
     const [ambassador, setAmbassador] = useState<any>(null);
     const [discountPercent, setDiscountPercent] = useState(0);
+    const [isSubmittingCheckout, setIsSubmittingCheckout] = useState(false);
 
     useEffect(() => {
         const fetchItem = async () => {
@@ -153,61 +154,73 @@ export default function CheckoutClient() {
 
     const originalPrice = item?.price || 0;
     const discountAmount = Math.round(originalPrice * (discountPercent / 100));
-    const finalPrice = originalPrice - discountAmount;
+    const finalPrice = Math.max(0, originalPrice - discountAmount);
 
     const config = {
         reference: `PS_${new Date().getTime()}`,
         email: user?.email || "",
-        amount: Math.round(finalPrice * 100),
+        amount: Math.max(100, Math.round(finalPrice * 100)),
         publicKey: process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY || "pk_live_4aa6c110ab8627130647a1328f3cbb9c212897f9",
         channels: ['card', 'bank', 'ussd', 'qr', 'mobile_money']
     };
 
     const initializePayment = usePaystackPayment(config as any);
 
-    const handleSuccess = async (reference: any) => {
-        // 1. Verify payment, enroll & record ambassador referral on server
-        const res = await fetch('/api/checkout/verify', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                reference: reference.reference || reference.transaction,
-                courseId: type === 'cohort' ? item.course_id : item.id,
-                cohortId: type === 'cohort' ? item.id : null,
-                userId: user.id || null,
-                studentEmail: user.email,
-                studentName: user.full_name,
-                pendingPassword: user.pendingPassword || null,
-                referralCode: ambassador ? ambassador.referral_code : (promoStatus === 'valid' ? promoCode.trim().toUpperCase() : null)
-            })
-        });
+    const completeVerification = async (paymentReference: string, isFreeCheckout = false) => {
+        if (isSubmittingCheckout) return;
+        setIsSubmittingCheckout(true);
+        try {
+            const res = await fetch('/api/checkout/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    reference: paymentReference,
+                    courseId: type === 'cohort' ? item.course_id : item.id,
+                    cohortId: type === 'cohort' ? item.id : null,
+                    userId: user.id || null,
+                    studentEmail: user.email,
+                    studentName: user.full_name,
+                    pendingPassword: user.pendingPassword || null,
+                    referralCode: ambassador ? ambassador.referral_code : (promoStatus === 'valid' ? promoCode.trim().toUpperCase() : null),
+                    isFreeCheckout
+                })
+            });
 
-        const data = await res.json();
+            const data = await res.json();
 
-        if (data.success) {
-            try {
-                if (user.pendingPassword && user.email) {
-                    sessionStorage.removeItem('privailers_pending_registration');
-                    await supabase.auth.signInWithPassword({
-                        email: user.email,
-                        password: user.pendingPassword
-                    });
-                }
-            } catch {}
+            if (data.success) {
+                try {
+                    if (user.pendingPassword && user.email) {
+                        sessionStorage.removeItem('privailers_pending_registration');
+                        await supabase.auth.signInWithPassword({
+                            email: user.email,
+                            password: user.pendingPassword
+                        });
+                    }
+                } catch {}
 
-            alert("Payment successful! Welcome to the classroom 🎓");
-            if (type === 'cohort') {
-                if (item.course_id) {
-                    window.location.href = `/student/courses/${item.course_id}?cohortId=${item.id}`;
+                alert(isFreeCheckout ? "Enrollment confirmed! Welcome to the classroom 🎓" : "Payment successful! Welcome to the classroom 🎓");
+                if (type === 'cohort') {
+                    if (item.course_id) {
+                        window.location.href = `/student/courses/${item.course_id}?cohortId=${item.id}`;
+                    } else {
+                        window.location.href = `/student/courses/${item.id}`;
+                    }
                 } else {
                     window.location.href = `/student/courses/${item.id}`;
                 }
             } else {
-                window.location.href = `/student/courses/${item.id}`;
+                alert((isFreeCheckout ? "Enrollment failed: " : "Payment verification failed: ") + data.error);
             }
-        } else {
-            alert("Payment verification failed: " + data.error);
+        } catch (err: any) {
+            alert("An error occurred while confirming your enrollment: " + (err?.message || 'Please try again.'));
+        } finally {
+            setIsSubmittingCheckout(false);
         }
+    };
+
+    const handleSuccess = async (reference: any) => {
+        await completeVerification(reference.reference || reference.transaction, false);
     };
 
     if (loading) return <div style={{ padding: '8rem', textAlign: 'center' }}>Initializing Secure Checkout...</div>;
@@ -297,13 +310,26 @@ export default function CheckoutClient() {
                         <Button 
                             variant="primary" 
                             size="lg" 
+                            disabled={isSubmittingCheckout}
                             style={{ width: '100%', justifyContent: 'center', height: '60px', fontSize: '1.1rem', fontWeight: 700 }}
-                            onClick={() => initializePayment({ onSuccess: handleSuccess, onClose: () => {} })}
+                            onClick={() => {
+                                if (finalPrice <= 0) {
+                                    completeVerification(`FREE_${Date.now()}`, true);
+                                } else {
+                                    initializePayment({ onSuccess: handleSuccess, onClose: () => {} });
+                                }
+                            }}
                         >
-                            Pay ₦{finalPrice.toLocaleString()} Now
+                            {isSubmittingCheckout
+                                ? 'Completing Enrollment...'
+                                : finalPrice <= 0
+                                    ? (discountPercent > 0 ? 'Complete Free Enrollment (100% Off) →' : 'Complete Free Enrollment →')
+                                    : `Pay ₦${finalPrice.toLocaleString()} Now`}
                         </Button>
                         <p style={{ textAlign: 'center', fontSize: '0.75rem', color: '#94a3b8' }}>
-                            Secured by Paystack. Card, Bank, and USSD supported.
+                            {finalPrice <= 0
+                                ? '100% covered by your discount code. No card required.'
+                                : 'Secured by Paystack. Card, Bank, and USSD supported.'}
                         </p>
                     </div>
                 </Card>

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
-import { getPaymentReceiptEmail, DEFAULT_WHATSAPP_GROUP_URL } from '@/lib/emailTemplates';
+import { getPaymentReceiptEmail, getCourseEnrollmentEmail, DEFAULT_WHATSAPP_GROUP_URL } from '@/lib/emailTemplates';
+import { validatePromoCodeServer } from '@/lib/checkoutPromo';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -12,18 +13,61 @@ const resend = new Resend(process.env.RESEND_API_KEY || 're_123_dummy_build_key'
 export async function POST(req: Request) {
     try {
         const body = await req.json();
-        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName, pendingPassword, referralCode } = body;
+        const { reference, courseId, userId, cohortId, studentEmail: bodyEmail, studentName: bodyName, pendingPassword, referralCode, isFreeCheckout } = body;
 
-        if (!reference || (!userId && !bodyEmail)) {
+        if ((!reference && !isFreeCheckout) || (!userId && !bodyEmail)) {
             return NextResponse.json({ error: 'Missing required parameters' }, { status: 400 });
         }
 
-        // Verify with Paystack
+        // Verify payment via Paystack, or verify server-side that a 100% promo/free item genuinely totals ₦0
         let isSuccess = false;
         let amountPaid = 0;
         let customerEmail = '';
 
-        if (process.env.PAYSTACK_SECRET_KEY?.includes('mock_paystack')) {
+        if (isFreeCheckout || (typeof reference === 'string' && reference.startsWith('FREE_'))) {
+            let dbPrice = 0;
+            let resolvedCourseIdForPromo = courseId || null;
+
+            if (cohortId) {
+                const { data: coh } = await supabase.from('cohorts').select('price, course_id').eq('id', cohortId).maybeSingle();
+                dbPrice = Number(coh?.price || 0);
+                if (!resolvedCourseIdForPromo && coh?.course_id) {
+                    resolvedCourseIdForPromo = coh.course_id;
+                }
+            } else if (courseId) {
+                const { data: crs } = await supabase.from('courses').select('price').eq('id', courseId).maybeSingle();
+                dbPrice = Number(crs?.price || 0);
+            } else {
+                return NextResponse.json({ error: 'Invalid enrollment target' }, { status: 400 });
+            }
+
+            if (dbPrice <= 0) {
+                isSuccess = true;
+                amountPaid = 0;
+            } else if (referralCode) {
+                const promoResult = await validatePromoCodeServer(supabase, {
+                    code: referralCode,
+                    checkoutType: cohortId ? 'cohort' : 'course',
+                    itemId: cohortId || courseId,
+                    itemCourseId: cohortId ? resolvedCourseIdForPromo : null,
+                    itemPrice: dbPrice
+                });
+
+                if (!promoResult.valid) {
+                    return NextResponse.json({ error: promoResult.error }, { status: 400 });
+                }
+
+                const discountAmount = Math.round(dbPrice * (promoResult.discountPercent / 100));
+                if (dbPrice - discountAmount <= 0) {
+                    isSuccess = true;
+                    amountPaid = 0;
+                } else {
+                    return NextResponse.json({ error: 'This enrollment still has a balance due and requires payment.' }, { status: 400 });
+                }
+            } else {
+                return NextResponse.json({ error: 'This enrollment requires payment.' }, { status: 400 });
+            }
+        } else if (process.env.PAYSTACK_SECRET_KEY?.includes('mock_paystack')) {
             console.log("Mock Paystack Verification Passed for ref:", reference);
             isSuccess = true;
             amountPaid = 50000;
@@ -113,9 +157,9 @@ export async function POST(req: Request) {
                 }]);
             }
 
-            // Record ambassador referral atomically on verified payment
+            // Record ambassador referral atomically on verified enrollment
             const cleanRefCode = (referralCode || '').trim().toUpperCase();
-            if (cleanRefCode && amountPaid > 0) {
+            if (cleanRefCode) {
                 try {
                     const { data: amb } = await supabase
                         .from('ambassadors')
@@ -168,7 +212,7 @@ export async function POST(req: Request) {
                     const { data: c } = await supabase.from('courses').select('title, price').eq('id', courseId).maybeSingle();
                     if (c?.title) {
                         itemName = c.title;
-                        if (!amountPaid && c.price) amountPaid = c.price;
+                        if (!amountPaid && !isFreeCheckout && c.price) amountPaid = c.price;
                     }
                 } else if (cohortId) {
                     const { data: co } = await supabase.from('cohorts').select('name').eq('id', cohortId).maybeSingle();
@@ -177,14 +221,22 @@ export async function POST(req: Request) {
 
                 if (studentEmail) {
                     const fromAddress = process.env.EMAIL_FROM || 'Privailers Academy <info@privailers.com>';
-                    const emailTemplate = getPaymentReceiptEmail({
-                        studentName,
-                        courseName: itemName,
-                        amountPaid: amountPaid || 0,
-                        reference,
-                        classroomUrl: `${process.env.NEXT_PUBLIC_SITE_URL || 'https://www.privailers.com'}/student/courses`,
-                        whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
-                    });
+                    const classroomUrl = `${process.env.NEXT_PUBLIC_SITE_URL || 'https://www.privailers.com'}/student/courses`;
+                    const emailTemplate = amountPaid > 0
+                        ? getPaymentReceiptEmail({
+                            studentName,
+                            courseName: itemName,
+                            amountPaid,
+                            reference: reference || `FREE_${Date.now()}`,
+                            classroomUrl,
+                            whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+                        })
+                        : getCourseEnrollmentEmail({
+                            studentName,
+                            courseName: itemName,
+                            classroomUrl,
+                            whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+                        });
 
                     const { error: sendError } = await resend.emails.send({
                         from: fromAddress,
