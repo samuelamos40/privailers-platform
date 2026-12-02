@@ -6,7 +6,7 @@ import { supabase } from '@/lib/supabase';
 import Button from '@/components/ui/Button';
 import Input from '@/components/ui/Input';
 import Link from 'next/link';
-import { getWelcomeEmail } from '@/lib/emailTemplates';
+import { DEFAULT_WHATSAPP_GROUP_URL, getWelcomeEmail, sendClientEmail } from '@/lib/emailTemplates';
 
 export default function RegisterClient() {
     const searchParams = useSearchParams();
@@ -17,6 +17,7 @@ export default function RegisterClient() {
     const [premiumCourses, setPremiumCourses] = useState<any[]>([]);
     const [selectedCohortId, setSelectedCohortId] = useState('');
     const [selectedCourseId, setSelectedCourseId] = useState('');
+    const [selectedFreeCourseId, setSelectedFreeCourseId] = useState('');
     const [refCode, setRefCode] = useState(searchParams.get('ref') || '');
     const [discountPercent, setDiscountPercent] = useState(0);
     const [refValidation, setRefValidation] = useState<{ status: 'idle' | 'checking' | 'valid' | 'invalid'; message: string }>({
@@ -67,9 +68,30 @@ export default function RegisterClient() {
                 .select('id, title, price')
                 .eq('tier', 'paid');
             
+            const targetCourseId = searchParams.get('courseId');
             if (courses && courses.length > 0) {
                 setPremiumCourses(courses);
-                setSelectedCourseId(courses[0].id);
+                if (targetCourseId && courses.some(c => c.id === targetCourseId)) {
+                    setSelectedCourseId(targetCourseId);
+                    setIntent('paid');
+                    setStep(2);
+                } else {
+                    setSelectedCourseId(courses[0].id);
+                }
+            }
+
+            if (targetCourseId && !(courses || []).some(c => c.id === targetCourseId)) {
+                const { data: freeCourse } = await supabase
+                    .from('courses')
+                    .select('id, title, tier, price')
+                    .eq('id', targetCourseId)
+                    .maybeSingle();
+
+                if (freeCourse && (freeCourse.tier !== 'paid' || Number(freeCourse.price || 0) === 0)) {
+                    setSelectedFreeCourseId(freeCourse.id);
+                    setIntent('free');
+                    setStep(2);
+                }
             }
         };
         fetchData();
@@ -218,6 +240,22 @@ export default function RegisterClient() {
                             }
                         ]);
                     }
+                } else if (intent === 'free' && selectedFreeCourseId) {
+                    const { data: existingFreeEnroll } = await supabase
+                        .from('enrollments')
+                        .select('id')
+                        .eq('user_id', targetUserId)
+                        .eq('course_id', selectedFreeCourseId)
+                        .maybeSingle();
+
+                    if (!existingFreeEnroll) {
+                        await supabase.from('enrollments').insert([{
+                            user_id: targetUserId,
+                            course_id: selectedFreeCourseId,
+                            status: 'active',
+                            progress: 0
+                        }]);
+                    }
                 }
             }
 
@@ -256,24 +294,18 @@ export default function RegisterClient() {
             }
 
             // Dispatch Welcome Email before navigating so the request is never aborted
-            try {
-                const welcome = getWelcomeEmail({
-                    studentName: formData.fullName || 'Student',
-                    loginUrl: `${window.location.origin}/student`,
-                    whatsappGroupUrl: intent === 'cohort' ? 'https://chat.whatsapp.com/Ihon2APJRQ20rEOEuK99mJ?s=cl&p=a&iam=2' : undefined
-                });
-                await fetch('/api/email', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        to: formData.email,
-                        subject: welcome.subject,
-                        html: welcome.html
-                    })
-                });
-            } catch (e) {}
-            
-            window.location.href = redirectTo || '/student';
+            const welcome = getWelcomeEmail({
+                studentName: formData.fullName || 'Student',
+                loginUrl: `${window.location.origin}/student`,
+                whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+            });
+            await sendClientEmail({
+                to: formData.email,
+                subject: welcome.subject,
+                html: welcome.html
+            });
+
+            window.location.href = redirectTo || (selectedFreeCourseId ? `/student/courses/${selectedFreeCourseId}` : '/student');
         } catch (err: any) {
             setError(err.message || 'Registration failed. Please check your details and try again.');
             setLoading(false);

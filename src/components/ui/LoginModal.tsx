@@ -6,6 +6,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import Button from './Button';
 import Input from './Input';
+import { DEFAULT_WHATSAPP_GROUP_URL, getWelcomeEmail, sendClientEmail } from '@/lib/emailTemplates';
 
 interface LoginModalProps {
     isOpen: boolean;
@@ -60,7 +61,7 @@ export default function LoginModal({ isOpen, onClose, onSuccess, initialMode = '
                 }
 
                 // Sign up directly in the modal
-                const { error: signUpError } = await supabase.auth.signUp({
+                const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
                     email,
                     password,
                     options: {
@@ -73,8 +74,29 @@ export default function LoginModal({ isOpen, onClose, onSuccess, initialMode = '
 
                 if (signUpError) throw signUpError;
 
+                if (signUpData?.user?.id) {
+                    await supabase.from('users').upsert([{
+                        id: signUpData.user.id,
+                        email,
+                        full_name: fullName,
+                        role: 'student'
+                    }], { onConflict: 'id', ignoreDuplicates: true });
+                }
+
                 // Auto-sign in after registration
                 await signIn(email, password);
+
+                // Send welcome email including the WhatsApp group chat link before navigating
+                const welcome = getWelcomeEmail({
+                    studentName: fullName || 'Student',
+                    loginUrl: `${window.location.origin}/student`,
+                    whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+                });
+                await sendClientEmail({
+                    to: email,
+                    subject: welcome.subject,
+                    html: welcome.html
+                });
 
                 if (redirectAfterAuth) {
                     router.push(redirectAfterAuth);

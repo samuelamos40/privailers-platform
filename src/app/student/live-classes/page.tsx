@@ -8,6 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { usePaystackPayment } from 'react-paystack';
 import RecordingPlayerModal from "@/components/ui/RecordingPlayerModal";
+import { DEFAULT_WHATSAPP_GROUP_URL, getCourseEnrollmentEmail, sendClientEmail } from "@/lib/emailTemplates";
 
 export default function StudentLiveClassesPage() {
     const { user } = useAuth();
@@ -200,6 +201,19 @@ export default function StudentLiveClassesPage() {
                 status: 'active',
                 progress: 0
             }]);
+            if (user?.email) {
+                const emailContent = getCourseEnrollmentEmail({
+                    studentName: user.full_name || 'Student',
+                    courseName: targetCohort.name || 'Live Cohort Batch',
+                    classroomUrl: `${window.location.origin}/student/live-classes`,
+                    whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+                });
+                await sendClientEmail({
+                    to: user.email,
+                    subject: emailContent.subject,
+                    html: emailContent.html
+                });
+            }
             alert("Welcome to the batch!");
             setTargetCohort(null);
             fetchClasses();

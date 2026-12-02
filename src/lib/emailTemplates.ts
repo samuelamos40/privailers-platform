@@ -3,6 +3,41 @@
  * Fully responsive, cross-client compatible HTML with inline CSS.
  */
 
+export const DEFAULT_WHATSAPP_GROUP_URL = 'https://chat.whatsapp.com/Cxyxlc9hiwzK8RSqhYTypP';
+
+function renderWhatsAppBlock(whatsappGroupUrl?: string): string {
+    if (!whatsappGroupUrl) return '';
+    return `
+              <div style="margin-top: 20px; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; text-align: center;">
+                <p style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #166534;">
+                  Join Our Student WhatsApp Group Chat for Updates &amp; Support
+                </p>
+                <a href="${whatsappGroupUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 14px;">
+                  Join WhatsApp Group Chat →
+                </a>
+              </div>`;
+}
+
+/**
+ * Dispatches an email through `/api/email` from client components without throwing on network errors.
+ */
+export async function sendClientEmail({ to, subject, html }: { to: string; subject: string; html: string }): Promise<void> {
+    if (!to) return;
+    try {
+        const res = await fetch('/api/email', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to, subject, html })
+        });
+        if (!res.ok) {
+            const errText = await res.text();
+            console.error('Client email dispatch failed:', errText);
+        }
+    } catch (err) {
+        console.error('Client email dispatch error:', err);
+    }
+}
+
 interface PaymentReceiptParams {
     studentName: string;
     courseName: string;
@@ -16,6 +51,13 @@ interface PaymentReceiptParams {
 interface WelcomeEmailParams {
     studentName: string;
     loginUrl?: string;
+    whatsappGroupUrl?: string;
+}
+
+interface CourseEnrollmentParams {
+    studentName: string;
+    courseName: string;
+    classroomUrl?: string;
     whatsappGroupUrl?: string;
 }
 
@@ -34,7 +76,7 @@ export function getPaymentReceiptEmail({
     reference,
     paidAt = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }),
     classroomUrl = 'https://privailers.com/student/courses',
-    whatsappGroupUrl
+    whatsappGroupUrl = DEFAULT_WHATSAPP_GROUP_URL
 }: PaymentReceiptParams): { subject: string; html: string } {
     const formattedAmount = `₦${amountPaid.toLocaleString('en-NG')}`;
 
@@ -114,16 +156,7 @@ export function getPaymentReceiptEmail({
               <a href="${classroomUrl}" style="display: inline-block; background-color: #00a89c; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 700; font-size: 15px; box-shadow: 0 4px 10px rgba(0, 168, 156, 0.3);">
                 Go to My Classroom & Start Learning →
               </a>
-              ${whatsappGroupUrl ? `
-              <div style="margin-top: 20px; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px;">
-                <p style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #166534;">
-                  Join Your Cohort WhatsApp Community
-                </p>
-                <a href="${whatsappGroupUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 14px;">
-                  Join Cohort WhatsApp Group →
-                </a>
-              </div>
-              ` : ''}
+              ${renderWhatsAppBlock(whatsappGroupUrl)}
               <p style="margin: 16px 0 0; font-size: 13px; color: #94a3b8;">
                 Your verified digital certificate will be generated automatically upon course completion.
               </p>
@@ -159,7 +192,7 @@ export function getPaymentReceiptEmail({
 export function getWelcomeEmail({
     studentName,
     loginUrl = 'https://privailers.com/login',
-    whatsappGroupUrl
+    whatsappGroupUrl = DEFAULT_WHATSAPP_GROUP_URL
 }: WelcomeEmailParams): { subject: string; html: string } {
     const html = `
 <!DOCTYPE html>
@@ -202,16 +235,7 @@ export function getWelcomeEmail({
                   Access Student Portal →
                 </a>
               </div>
-              ${whatsappGroupUrl ? `
-              <div style="margin-top: 20px; padding: 16px; background-color: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; text-align: center;">
-                <p style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: #166534;">
-                  Join Your Cohort WhatsApp Community for Updates & Class Links
-                </p>
-                <a href="${whatsappGroupUrl}" style="display: inline-block; background-color: #16a34a; color: #ffffff; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: 700; font-size: 14px;">
-                  Join Cohort WhatsApp Group →
-                </a>
-              </div>
-              ` : ''}
+              ${renderWhatsAppBlock(whatsappGroupUrl)}
             </td>
           </tr>
           <tr>
@@ -229,6 +253,69 @@ export function getWelcomeEmail({
 
     return {
         subject: `Welcome to Privailers Data Consult, ${studentName}! 🚀`,
+        html
+    };
+}
+
+export function getCourseEnrollmentEmail({
+    studentName,
+    courseName,
+    classroomUrl = 'https://www.privailers.com/student/courses',
+    whatsappGroupUrl = DEFAULT_WHATSAPP_GROUP_URL
+}: CourseEnrollmentParams): { subject: string; html: string } {
+    const html = `
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Enrollment Confirmed - Privailers Data Consult</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; padding: 40px 10px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" style="max-width: 600px; background-color: #ffffff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 12px rgba(6, 30, 72, 0.08); border: 1px solid #e2e8f0;" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="background-color: #061e48; padding: 32px 40px; text-align: center;">
+              <h1 style="color: #ffffff; margin: 0; font-size: 24px; font-weight: 800;">Privailers Data Consult</h1>
+              <p style="color: #00a89c; margin: 6px 0 0; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">
+                Course Enrollment Confirmed
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 32px 40px; text-align: center;">
+              <div style="display: inline-block; width: 56px; height: 56px; line-height: 56px; border-radius: 50%; background-color: #ecfdf5; color: #10b981; font-size: 28px; font-weight: 700; margin-bottom: 12px;">
+                ✓
+              </div>
+              <h2 style="margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #061e48;">
+                You're Enrolled in ${courseName}!
+              </h2>
+              <p style="margin: 0 0 24px; font-size: 15px; color: #475569; line-height: 1.6;">
+                Hello <strong>${studentName}</strong>, your registration is confirmed and your learning materials are ready inside your student classroom.
+              </p>
+              <a href="${classroomUrl}" style="display: inline-block; background-color: #00a89c; color: #ffffff; text-decoration: none; padding: 14px 32px; border-radius: 8px; font-weight: 700; font-size: 15px; box-shadow: 0 4px 10px rgba(0, 168, 156, 0.3);">
+                Go to My Classroom &rarr;
+              </a>
+              ${renderWhatsAppBlock(whatsappGroupUrl)}
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #f1f5f9; padding: 24px 40px; text-align: center; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
+              © ${new Date().getFullYear()} Privailers Data Consult Ltd. • <a href="mailto:info@privailers.com" style="color: #00a89c; text-decoration: none;">info@privailers.com</a>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
+    `.trim();
+
+    return {
+        subject: `Enrollment Confirmed: ${courseName} 🎓`,
         html
     };
 }

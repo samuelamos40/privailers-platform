@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
-import { getPaymentReceiptEmail } from '@/lib/emailTemplates';
+import { getPaymentReceiptEmail, DEFAULT_WHATSAPP_GROUP_URL } from '@/lib/emailTemplates';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
@@ -158,20 +158,20 @@ export async function POST(req: Request) {
                     .from('users')
                     .select('full_name, email')
                     .eq('id', resolvedUserId)
-                    .single();
+                    .maybeSingle();
 
-                const studentEmail = userProfile?.email || customerEmail;
-                const studentName = userProfile?.full_name || 'Valued Student';
+                const studentEmail = userProfile?.email || resolvedEmail || customerEmail;
+                const studentName = userProfile?.full_name || bodyName || 'Valued Student';
 
                 let itemName = 'Data Analytics Program';
                 if (courseId) {
-                    const { data: c } = await supabase.from('courses').select('title, price').eq('id', courseId).single();
+                    const { data: c } = await supabase.from('courses').select('title, price').eq('id', courseId).maybeSingle();
                     if (c?.title) {
                         itemName = c.title;
                         if (!amountPaid && c.price) amountPaid = c.price;
                     }
                 } else if (cohortId) {
-                    const { data: co } = await supabase.from('cohorts').select('name').eq('id', cohortId).single();
+                    const { data: co } = await supabase.from('cohorts').select('name').eq('id', cohortId).maybeSingle();
                     if (co?.name) itemName = co.name;
                 }
 
@@ -183,15 +183,18 @@ export async function POST(req: Request) {
                         amountPaid: amountPaid || 0,
                         reference,
                         classroomUrl: `${process.env.NEXT_PUBLIC_SITE_URL || 'https://www.privailers.com'}/student/courses`,
-                        whatsappGroupUrl: cohortId ? 'https://chat.whatsapp.com/Ihon2APJRQ20rEOEuK99mJ?s=cl&p=a&iam=2' : undefined
+                        whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
                     });
 
-                    await resend.emails.send({
+                    const { error: sendError } = await resend.emails.send({
                         from: fromAddress,
                         to: [studentEmail],
                         subject: emailTemplate.subject,
                         html: emailTemplate.html,
                     });
+                    if (sendError) {
+                        console.error("Resend receipt email error:", sendError);
+                    }
                 }
             } catch (emailErr) {
                 // Fail gracefully so email delivery issues never interrupt enrollment activation

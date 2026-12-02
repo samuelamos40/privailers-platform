@@ -11,6 +11,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import Certificate from "@/components/ui/Certificate";
 import CommentsSection from "@/components/ui/CommentsSection";
 import Input from "@/components/ui/Input";
+import { DEFAULT_WHATSAPP_GROUP_URL, getCourseEnrollmentEmail, sendClientEmail } from "@/lib/emailTemplates";
 
 export default function CoursePlayerPage({ params }: { params: Promise<{ id: string }> }) {
     const { user } = useAuth();
@@ -305,6 +306,21 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
         }
     };
 
+    const notifyEnrollmentConfirmed = async (enrolledTitle: string, cohortQueryId?: string | null) => {
+        if (!user?.email || !course) return;
+        const emailContent = getCourseEnrollmentEmail({
+            studentName: userProfile?.full_name || user.full_name || 'Student',
+            courseName: enrolledTitle,
+            classroomUrl: `${window.location.origin}/student/courses/${course.id}${cohortQueryId ? `?cohortId=${cohortQueryId}` : ''}`,
+            whatsappGroupUrl: DEFAULT_WHATSAPP_GROUP_URL
+        });
+        await sendClientEmail({
+            to: user.email,
+            subject: emailContent.subject,
+            html: emailContent.html
+        });
+    };
+
     const handleEnroll = async () => {
         if (!user || !course) return;
 
@@ -326,6 +342,7 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
                 }]);
 
             if (error) throw error;
+            await notifyEnrollmentConfirmed(course.title || targetCohort?.name || 'Course', targetCohort?.id);
             await fetchData();
             alert("Successfully enrolled!");
         } catch (e: any) {
@@ -371,6 +388,7 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
                             progress: 0
                         }]);
                 }
+                await notifyEnrollmentConfirmed(cohort.name || course.title || 'Live Batch', cohort.id);
                 alert("Successfully joined the batch!");
                 fetchData();
             } catch (e: any) {
@@ -501,6 +519,7 @@ export default function CoursePlayerPage({ params }: { params: Promise<{ id: str
                         progress: 0
                     }]);
                 }
+                await notifyEnrollmentConfirmed(pendingCohort.name || course.title || 'Live Batch', pendingCohort.id);
                 alert("Welcome to the batch! Your enrollment is confirmed.");
                 setPendingCohort(null);
                 fetchData();
