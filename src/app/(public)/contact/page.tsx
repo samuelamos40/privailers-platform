@@ -8,6 +8,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
     title: "Contact Us - Privailers Data Consult",
     description: "Get in touch with our team for consultancy inquiries or course enrollment.",
+    alternates: { canonical: "/contact" },
 };
 
 export default function ContactPage() {

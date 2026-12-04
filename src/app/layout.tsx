@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Poppins, Roboto } from "next/font/google";
 import "./globals.css";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { getCanonicalSiteUrl } from "@/lib/siteUrl";
+
+const siteUrl = getCanonicalSiteUrl();
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -16,7 +19,7 @@ const roboto = Roboto({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'https://www.privailers.com'),
+  metadataBase: new URL(siteUrl),
   title: {
     default: "Privailers Data Consult | Enterprise Data Solutions",
     template: "%s | Privailers Data Consult"
@@ -38,7 +41,7 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: "https://www.privailers.com",
+    url: siteUrl,
     siteName: "Privailers Data Consult",
     title: "Privailers Data Consult | Enterprise Data Solutions",
     description: "We build business intelligence systems, data science solutions, cloud data pipelines, stochastic models, and corporate training for modern teams.",
@@ -69,9 +72,9 @@ export default function RootLayout({
     "@context": "https://schema.org",
     "@type": ["EducationalOrganization", "ProfessionalService"],
     name: "Privailers Data Consult",
-    url: "https://privailers.com",
-    logo: "https://privailers.com/images/logo.png",
-    image: "https://privailers.com/images/opengraph-image.png",
+    url: siteUrl,
+    logo: `${siteUrl}/images/logo.png`,
+    image: `${siteUrl}/images/opengraph-image.png`,
     description:
       "Empowering individuals and businesses with in-demand data skills, self-paced courses, live cohort bootcamps, automated data pipelines, and quantitative mathematical modeling.",
     email: "info@privailers.com",
@@ -80,7 +83,7 @@ export default function RootLayout({
       "@type": "PostalAddress",
       addressCountry: "NG",
     },
-    sameAs: ["https://privailers.com"],
+    sameAs: [siteUrl],
   };
 
   return (

@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
     title: "Refund & Cancellation Policy - Privailers Data Consult",
     description: "Official refund, deferral, and cancellation policy for Privailers Data Consult courses and bootcamps.",
+    alternates: { canonical: "/refund-policy" },
 };
 
 export default function RefundPolicyPage() {

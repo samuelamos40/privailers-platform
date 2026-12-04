@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
     title: "Terms of Service - Privailers Data Consult",
     description: "Terms of Service governing Privailers Data Consult's EdTech Academy and Enterprise Consulting services.",
+    alternates: { canonical: "/terms" },
 };
 
 export default function TermsOfServicePage() {

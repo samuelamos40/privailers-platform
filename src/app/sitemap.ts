@@ -1,8 +1,9 @@
 import type { MetadataRoute } from 'next';
 import { createClient } from '@supabase/supabase-js';
+import { getCanonicalSiteUrl } from '@/lib/siteUrl';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-    const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || 'https://www.privailers.com';
+    const baseUrl = getCanonicalSiteUrl();
 
     const staticRoutes: MetadataRoute.Sitemap = [
         {

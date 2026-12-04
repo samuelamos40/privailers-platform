@@ -8,6 +8,7 @@ import Image from "next/image";
 export const metadata: Metadata = {
     title: "About Us - Privailers Data Consult",
     description: "Our mission is to bridge the gap between complex datasets and actionable business strategies.",
+    alternates: { canonical: "/about" },
 };
 
 export default function AboutPage() {

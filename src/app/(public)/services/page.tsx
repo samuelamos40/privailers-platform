@@ -7,6 +7,7 @@ import { Database, Globe2, BarChart3, GraduationCap, ArrowRight, CheckCircle2, C
 export const metadata: Metadata = {
     title: "Consulting & Engineering Services - Privailers Data Consult",
     description: "Cloud data pipelines, data science, machine learning, business intelligence, mathematical modeling, analytics-ready web development, corporate training, and EdTech academy.",
+    alternates: { canonical: "/services" },
 };
 
 export default function ServicesPage() {

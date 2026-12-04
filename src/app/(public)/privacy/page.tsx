@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
     title: "Privacy Policy - Privailers Data Consult",
     description: "Privacy Policy and data protection guidelines for Privailers Data Consult Ltd.",
+    alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPolicyPage() {
